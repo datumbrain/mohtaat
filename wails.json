@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Mohtaat",
+  "outputfilename": "Mohtaat",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Fahad Siddiqui",
+    "email": "6371229+fahadsiddiqui@users.noreply.github.com"
+  },
+  "info": {
+    "companyName": "Datumbrain",
+    "productName": "Mohtaat",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright © Fahad Siddiqui",
+    "comments": "Read-only macOS security audit"
+  }
+}
