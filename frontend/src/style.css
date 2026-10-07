@@ -216,3 +216,13 @@ body.mac .welcome { background-color: var(--sidebar-mac); }
 .w-dots span.on { background: linear-gradient(90deg, #e04aa8, #5a5cf0, #28d0e0); }
 .radar img.core { filter: drop-shadow(0 8px 26px rgba(120, 90, 255, .35)); }
 .btn.primary { color: #fff; }
+
+/* About dialog */
+.about-back { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 50; }
+.about { background: var(--card); color: var(--text); border-radius: 14px; padding: 26px 32px; width: 320px; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.about img { width: 64px; height: 64px; }
+.about h2 { margin: 8px 0 2px; font-size: 18px; }
+.about .ver { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+.about p { font-size: 12.5px; color: var(--muted); margin: 8px 0; }
+.about .by { line-height: 1.7; }
+.about .btn { margin-top: 10px; }

@@ -2,6 +2,7 @@ APP      := Mohtaat
 PLATFORM ?= darwin/universal
 APP_PATH := build/bin/$(APP).app
 DIST     := dist
+VERSION  ?= $(shell git describe --tags --always 2>/dev/null || echo dev)
 DMG      := $(DIST)/$(APP).dmg
 
 # Optional signing / notarization (set via env or make args)
@@ -36,7 +37,7 @@ test:
 	go test ./...
 
 build:
-	wails build -platform $(PLATFORM) -clean
+	wails build -platform $(PLATFORM) -clean -ldflags "-X main.version=$(VERSION)"
 
 sign: build
 	@test -n "$(SIGN_ID)" || (echo "SIGN_ID is required" && exit 1)

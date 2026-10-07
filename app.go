@@ -15,7 +15,9 @@ import (
 	"mohtaat/internal/audit"
 )
 
-const version = "0.1.0"
+// version is the GitHub release tag (vMAJOR.MINOR.PATCH.YYMMDD), stamped at
+// build time by scripts/release.sh via -ldflags; "dev" for unstamped builds.
+var version = "dev"
 
 // App is bound to the frontend; its exported methods become JS functions.
 type App struct {

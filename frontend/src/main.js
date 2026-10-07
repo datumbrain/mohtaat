@@ -1,6 +1,6 @@
 import './style.css';
 import logo from './assets/logo.png';
-import {EventsOn} from '../wailsjs/runtime/runtime';
+import {EventsOn, BrowserOpenURL} from '../wailsjs/runtime/runtime';
 import {
   Sections, State, StartScan, Ignore, Unignore, ExportReport, Reveal, OpenFullDiskAccess, FinishOnboarding, HasFullDiskAccess,
 } from '../wailsjs/go/main/App';
@@ -71,7 +71,7 @@ function render() {
       <aside class="side">
         <div class="brand drag"><img src="${logo}" alt="" /><div><b>Mohtaat</b><small>Read-only Mac audit</small></div></div>
         <nav class="nav no-drag">${navHTML()}</nav>
-        <div class="foot"><button class="lnk" id="guide">How Mohtaat works</button><br>Nothing is changed and nothing leaves this Mac.<br>macOS ${esc(S.meta.os)} · v${esc(S.meta.version)}</div>
+        <div class="foot"><button class="lnk" id="guide">How Mohtaat works</button><br>Nothing is changed and nothing leaves this Mac.<br><button class="lnk" id="about">About</button> · macOS ${esc(S.meta.os)} · ${esc(S.meta.version)}</div>
       </aside>
       <main class="main">
         <header class="top drag">${headerHTML()}</header>
@@ -226,6 +226,7 @@ function bind() {
   if ($('#scan2')) $('#scan2').onclick = scan;
   if ($('#admin')) $('#admin').onchange = (e) => {S.admin = e.target.checked;};
   if ($('#guide')) $('#guide').onclick = () => openWelcome();
+  if ($('#about')) $('#about').onclick = () => openAbout();
   if ($('#fda')) $('#fda').onclick = () => OpenFullDiskAccess();
   if ($('#showinfo')) $('#showinfo').onchange = (e) => {S.showInfo = e.target.checked; render();};
   if ($('#showign')) $('#showign').onchange = (e) => {S.showIgnored = e.target.checked; render();};
@@ -244,6 +245,28 @@ function bind() {
   });
 }
 
+
+// ---------- About ----------
+const DATUMBRAIN_URL = 'https://datumbrain.com';
+
+function openAbout() {
+  const el = document.createElement('div');
+  el.className = 'about-back';
+  el.innerHTML = `
+    <div class="about" role="dialog" aria-label="About Mohtaat">
+      <img src="${logo}" alt="" />
+      <h2>Mohtaat</h2>
+      <div class="ver">Version ${esc(S.meta.version)}</div>
+      <p>Read-only macOS security audit. Changes nothing, sends nothing.</p>
+      <p class="by">Powered by <button class="lnk" data-url="${DATUMBRAIN_URL}">Datum Brain</button><br>Product developer: <button class="lnk" data-url="${DATUMBRAIN_URL}">datumbrain.com</button></p>
+      <button class="btn" id="about-close">Close</button>
+    </div>`;
+  const close = () => el.remove();
+  el.onclick = (e) => {if (e.target === el) close();};
+  el.querySelector('#about-close').onclick = close;
+  el.querySelectorAll('[data-url]').forEach((b) => b.onclick = () => BrowserOpenURL(b.dataset.url));
+  document.body.appendChild(el);
+}
 
 // ---------- Welcome guide ----------
 const tick = '<svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg>';
