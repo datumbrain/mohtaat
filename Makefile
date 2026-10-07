@@ -15,7 +15,7 @@ APP_PASSWORD ?=
 audit-cli:
 	go run ./scripts/auditcli
 
-.PHONY: audit-cli help dev test build package dmg sign notarize release clean
+.PHONY: audit-cli help dev test build package dmg sign notarize sign-release release clean
 
 help:
 	@echo "make dev        - run in wails dev mode"
@@ -25,7 +25,8 @@ help:
 	@echo "make dmg        - build app and create $(DMG) with hdiutil"
 	@echo "make sign       - codesign the app (needs SIGN_ID)"
 	@echo "make notarize   - notarize + staple the DMG (needs APPLE_ID, TEAM_ID, APP_PASSWORD)"
-	@echo "make release    - sign app, dmg, sign dmg, notarize"
+	@echo "make sign-release - sign app, dmg, sign dmg, notarize"
+	@echo "make release    - tag, build universal DMG, publish GitHub release (scripts/release.sh)"
 	@echo "make clean      - remove build output and $(DIST)"
 
 dev:
@@ -53,10 +54,14 @@ notarize:
 	xcrun notarytool submit $(DMG) --apple-id "$(APPLE_ID)" --team-id "$(TEAM_ID)" --password "$(APP_PASSWORD)" --wait
 	xcrun stapler staple $(DMG)
 
-# Signed release: sign app -> package -> sign dmg -> notarize
-release: sign package
+# Signed + notarized DMG: sign app -> package -> sign dmg -> notarize
+sign-release: sign package
 	codesign --sign "$(SIGN_ID)" $(DMG)
 	$(MAKE) notarize
+
+# Tag, build the universal DMG and publish a GitHub release (see scripts/release.sh)
+release:
+	@scripts/release.sh
 
 clean:
 	rm -rf build/bin $(DIST)
