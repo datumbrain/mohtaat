@@ -20,10 +20,13 @@ See [docs/checks.md](docs/checks.md) for exactly what each check runs and flags.
 
 ```bash
 make dev         # wails dev
-make test        # Go tests
+make test        # Go tests (builds the frontend first)
+make check       # gofmt, vet and tests, as CI runs them
 make audit-cli   # run the engine in the terminal, no GUI
-make build       # universal .app in build/bin
-make dmg         # styled DMG in dist/
+make build       # .app for this Mac's architecture in build/bin
+make package     # notarised zips for both architectures in out/
+make release     # tag, signed + notarised DMGs, GitHub + download.datumbrain.com
+scripts/make-icon.py   # rebuild build/appicon.png from the logo
 ```
 
 Requires Go, Node and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`).

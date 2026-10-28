@@ -26,9 +26,6 @@ type App struct {
 
 	mu       sync.Mutex
 	scanning bool
-	last     []audit.Section
-	lastAt   time.Time
-	lastAdm  bool
 }
 
 func NewApp() *App { return &App{st: openState()} }
@@ -77,69 +74,100 @@ func macVersion() string {
 	return strings.TrimSpace(string(out))
 }
 
-// StartScan runs all checks in the background. Progress arrives as events:
-// "scan:section" (one per finished check), "scan:warning" and "scan:done".
-func (a *App) StartScan(admin bool) error {
+// StartScan runs the listed checks (all of them when none are listed) in the
+// background and returns the new audit's ID. Progress arrives as events, each
+// carrying that ID: "scan:section" (one per finished check), "scan:warning",
+// "scan:done" (with its history entry) and "scan:failed".
+func (a *App) StartScan(admin bool, checks []string) (string, error) {
+	picked := audit.Pick(checks)
+	if len(picked) == 0 {
+		return "", errors.New("choose at least one check")
+	}
 	a.mu.Lock()
 	if a.scanning {
 		a.mu.Unlock()
-		return errors.New("a scan is already running")
+		return "", errors.New("an audit is already running")
 	}
 	a.scanning = true
 	a.mu.Unlock()
 
-	go a.runScan(admin)
-	return nil
+	id := newAuditID(time.Now())
+	go a.runScan(id, admin, picked)
+	return id, nil
 }
 
-func (a *App) runScan(admin bool) {
+// ScanEvent is the payload of every scan:* event.
+type ScanEvent struct {
+	ID      string         `json:"id"`
+	Section *audit.Section `json:"section,omitempty"`
+	Admin   bool           `json:"admin"`
+	Message string         `json:"message,omitempty"`
+	Record  *AuditRecord   `json:"record,omitempty"`
+}
+
+func (a *App) runScan(id string, admin bool, checks []audit.Check) {
 	defer func() {
 		a.mu.Lock()
 		a.scanning = false
 		a.mu.Unlock()
 	}()
+	started := time.Now()
 	home, _ := os.UserHomeDir()
 	env := audit.NewEnv(home)
 	ctx := context.Background()
 
 	if admin {
 		if err := env.RunPrivileged(ctx); err != nil {
-			runtime.EventsEmit(a.ctx, "scan:warning", err.Error()+". Continuing without admin rights.")
+			runtime.EventsEmit(a.ctx, "scan:warning", ScanEvent{ID: id, Message: err.Error() + ". Continuing without admin rights."})
 		} else {
 			env.Admin = true
 		}
 	}
-	runtime.EventsEmit(a.ctx, "scan:begin", env.Admin)
+	runtime.EventsEmit(a.ctx, "scan:begin", ScanEvent{ID: id, Admin: env.Admin})
 
-	secs := audit.Scan(ctx, env, func(s audit.Section) { runtime.EventsEmit(a.ctx, "scan:section", s) })
+	secs := audit.Scan(ctx, env, checks, func(s audit.Section) {
+		runtime.EventsEmit(a.ctx, "scan:section", ScanEvent{ID: id, Section: &s})
+	})
 
-	var ids []string
-	for _, s := range secs {
-		for _, f := range s.Findings {
-			if f.Severity != audit.Info {
-				ids = append(ids, f.ID)
-			}
+	// "New" means not flagged in the audit before this one.
+	var previous []string
+	if hist, _ := loadHistory(); len(hist) > 0 {
+		if prev, _ := loadResult(hist[0].ID); prev != nil {
+			previous = flaggedIDs(prev.Sections)
 		}
 	}
-	at := time.Now()
-	a.mu.Lock()
-	a.last, a.lastAt, a.lastAdm = secs, at, env.Admin
-	a.mu.Unlock()
-	// Emit before recording so the UI can still diff against the previous scan.
-	runtime.EventsEmit(a.ctx, "scan:done", at.Unix())
-	a.st.recordScan(ids, at.Unix())
+	res := &AuditResult{ID: id, StartedAt: started.Format(time.RFC3339), Admin: env.Admin, Sections: secs, Previous: previous}
+	rec, err := recordAudit(res)
+	if err != nil {
+		runtime.EventsEmit(a.ctx, "scan:failed", ScanEvent{ID: id, Message: "Could not save this audit: " + err.Error()})
+		return
+	}
+	a.st.recordScan(flaggedIDs(secs), started.Unix())
+	runtime.EventsEmit(a.ctx, "scan:done", ScanEvent{ID: id, Admin: env.Admin, Record: &rec})
 }
+
+// ListAudits returns past audits, newest first.
+func (a *App) ListAudits() ([]AuditRecord, error) { return loadHistory() }
+
+// GetAudit returns a past audit's full report, or nil if it is no longer kept.
+func (a *App) GetAudit(id string) (*AuditResult, error) { return loadResult(id) }
 
 func (a *App) Ignore(id string)   { a.st.setIgnored(id, true) }
 func (a *App) Unignore(id string) { a.st.setIgnored(id, false) }
 
-// ExportReport asks where to save, then writes a Markdown report of the last scan.
-func (a *App) ExportReport() (string, error) {
-	a.mu.Lock()
-	secs, at, adm := a.last, a.lastAt, a.lastAdm
-	a.mu.Unlock()
-	if secs == nil {
-		return "", errors.New("run a scan first")
+// ExportReport asks where to save, then writes a Markdown report of the given audit.
+func (a *App) ExportReport(id string) (string, error) {
+	res, err := loadResult(id)
+	if err != nil {
+		return "", err
+	}
+	if res == nil {
+		return "", errors.New("this audit is no longer kept")
+	}
+	secs, adm := res.Sections, res.Admin
+	at, err := time.Parse(time.RFC3339, res.StartedAt)
+	if err != nil {
+		at = time.Now()
 	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Save audit report",

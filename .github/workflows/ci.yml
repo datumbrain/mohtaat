@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel a superseded run rather than letting queued builds pile up on a branch
+# that has already moved on.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WAILS_VERSION: v2.10.1
+
+jobs:
+  macos:
+    name: Build and test (macOS)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # gofmt, vet and the tests.
+      - name: Check
+        run: make check
+
+      - name: Test with the race detector
+        run: make test-race
+
+      # The full build of the packaged .app. This is the step
+      # that would catch a frontend or cgo break, which `go test` cannot.
+      - name: Build
+        run: make build
+
+      - name: Verify the bundle
+        run: |
+          app=build/bin/Mohtaat.app
+          test -x "$app/Contents/MacOS/Mohtaat" || { echo "bundle has no executable"; exit 1; }
+          test -f "$app/Contents/Resources/iconfile.icns" || { echo "bundle has no icon"; exit 1; }
+          codesign --verify --deep --strict "$app" || { echo "bundle signature is inconsistent"; exit 1; }
+          echo "bundle looks right"

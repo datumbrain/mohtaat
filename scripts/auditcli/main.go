@@ -12,7 +12,7 @@ import (
 
 func main() {
 	home, _ := os.UserHomeDir()
-	secs := audit.Scan(context.Background(), audit.NewEnv(home), nil)
+	secs := audit.Scan(context.Background(), audit.NewEnv(home), audit.All(), nil)
 	for _, s := range secs {
 		fmt.Printf("== %s (%dms) skipped=%q partial=%v err=%q\n", s.Title, s.DurationMs, s.Skipped, s.Partial, s.Error)
 		for _, f := range s.Findings {

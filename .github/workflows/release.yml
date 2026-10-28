@@ -1,0 +1,121 @@
+name: Release
+
+# Manual only. Releases are cut by scripts/release.sh (`make release`), which
+# attaches signed, notarised arm64 and amd64 DMGs. Running this on every published
+# release would add unsigned zips and rewrite the notes to say the app is
+# unsigned, so it is kept just for building legacy zips on demand.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and attach artifacts to"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  WAILS_VERSION: v2.10.1
+
+jobs:
+  macos:
+    name: Build and attach macOS apps
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+          # git describe names the artifacts, so tags and history must be here.
+          fetch-depth: 0
+
+      - name: Resolve the tag
+        id: tag
+        run: echo "name=${{ github.event.inputs.tag || github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # A release should never ship something the suite rejects.
+      - name: Check
+        run: make check
+
+      # Builds the app twice, once per architecture, and zips each.
+      - name: Package
+        run: make package
+
+      - name: Verify the bundles
+        run: |
+          set -euo pipefail
+          for arch in intel:x86_64 apple_silicon:arm64; do
+            name=${arch%%:*}; want=${arch##*:}
+            work=$(mktemp -d)
+            ditto -x -k out/*_macos_${name}.zip "$work"
+            got=$(file "$work/Mohtaat.app/Contents/MacOS/Mohtaat")
+            echo "$got" | grep -q "$want" \
+              || { echo "$name bundle is not $want: $got"; exit 1; }
+            test -f "$work/Mohtaat.app/Contents/Resources/iconfile.icns" \
+              || { echo "$name bundle has no icon"; exit 1; }
+            # An inconsistent signature makes macOS call the app damaged.
+            # Catch it here rather than in a bug report.
+            codesign --verify --deep --strict "$work/Mohtaat.app" \
+              || { echo "$name bundle signature is inconsistent"; exit 1; }
+            echo "  $name: $want, icon present, signature consistent"
+          done
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          # Titles are the bare version — never "v2.0.1 — some description".
+          gh release edit "$TAG" --title "$TAG"
+          gh release upload "$TAG" out/* --clobber
+
+          cat > /tmp/install.md <<'MD'
+          ## Download
+
+          | file | for |
+          |---|---|
+          | `Mohtaat_<version>_macos_apple_silicon.zip` | Macs with Apple Silicon (M1 and later) |
+          | `Mohtaat_<version>_macos_intel.zip` | Intel Macs |
+          | `SHA256SUMS` | checksums |
+
+          Unzip and move `Mohtaat.app` to Applications.
+
+          **The app is not signed or notarised yet**, so macOS will refuse to open
+          it on first launch and may say it is damaged. That is Gatekeeper reacting
+          to the missing signature, not a problem with the download:
+
+          ```bash
+          xattr -dr com.apple.quarantine /Applications/Mohtaat.app
+          ```
+
+          Or right-click the app, choose **Open**, and confirm once. Signed,
+          notarised DMGs come from `make release`.
+
+          MD
+
+          # Prepend the install notes once, leaving any existing body intact.
+          body=$(gh release view "$TAG" --json body -q .body)
+          case "$body" in
+            *"## Download"*) echo "install notes already present" ;;
+            *) printf '%s\n\n%s\n' "$(cat /tmp/install.md)" "$body" \
+                 | gh release edit "$TAG" --notes-file - ;;
+          esac
+
+          gh release view "$TAG" --json name,assets \
+            -q '"title: \(.name)\nassets: \([.assets[].name] | join(", "))"'

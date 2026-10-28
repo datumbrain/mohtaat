@@ -1,6 +1,7 @@
 # Build output
 build/bin/
-frontend/dist/
+frontend/dist/*
+!frontend/dist/.gitkeep
 
 # Dependencies
 node_modules/
@@ -26,5 +27,8 @@ frontend/wailsjs/
 mac-audit*.txt
 mohtaat-report*
 
-# DMG output
-dist/
+# Release output
+/dist/
+/out/
+*.dmg
+.claude/

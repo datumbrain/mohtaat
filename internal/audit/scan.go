@@ -14,9 +14,27 @@ func All() []Check {
 	}
 }
 
-// Scan runs every check concurrently and calls onSection as each finishes.
-func Scan(ctx context.Context, e *Env, onSection func(Section)) []Section {
-	checks := All()
+// Pick returns the checks whose ids are listed, in display order; no ids
+// means every check.
+func Pick(ids []string) []Check {
+	if len(ids) == 0 {
+		return All()
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var out []Check
+	for _, c := range All() {
+		if want[c.ID] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Scan runs the given checks concurrently and calls onSection as each finishes.
+func Scan(ctx context.Context, e *Env, checks []Check, onSection func(Section)) []Section {
 	res := make([]Section, len(checks))
 	var wg sync.WaitGroup
 	var mu sync.Mutex

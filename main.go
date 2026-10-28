@@ -12,6 +12,11 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// appIcon is shown in the native About dialog.
+//
+//go:embed build/appicon.png
+var appIcon []byte
+
 func main() {
 	app := NewApp()
 
@@ -24,17 +29,25 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		// Transparent so the macOS vibrancy shows through the sidebar.
-		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
+		// The paper colour from style.css, so the window never flashes white
+		// before the frontend paints.
+		BackgroundColour: &options.RGBA{R: 242, G: 235, B: 228, A: 1},
 		OnStartup:        app.startup,
 		Bind:             []interface{}{app},
+		// The window draws its own top bar (frontend/src/lib/TopBar.svelte), so
+		// the titlebar is hidden and the content runs full-height under it.
+		// macOS still owns the traffic lights and insets them itself; the top
+		// bar reserves the room they land in (--traffic in style.css) and
+		// carries --wails-draggable so the window still drags by its chrome.
 		Mac: &mac.Options{
-			TitleBar:             mac.TitleBarHiddenInset(),
-			WebviewIsTransparent: true,
-			WindowIsTranslucent:  true,
+			TitleBar:            mac.TitleBarHiddenInset(),
+			WindowIsTranslucent: false,
 			About: &mac.AboutInfo{
-				Title:   "Mohtaat",
-				Message: "Read-only macOS security audit.",
+				Title: "Mohtaat",
+				Message: version + "\n" +
+					"Read-only macOS security audit. Changes nothing, sends nothing.\n\n" +
+					"Powered by Datum Brain\ndatumbrain.com",
+				Icon: appIcon,
 			},
 		},
 	})
