@@ -16,6 +16,8 @@
     GetAudit,
   } from "../wailsjs/go/main/App";
   import { EventsOn } from "../wailsjs/runtime/runtime";
+  import CheckView from "./lib/CheckView.svelte";
+  import Rail from "./lib/Rail.svelte";
   import Landing from "./lib/Landing.svelte";
   import Monogram from "./lib/Monogram.svelte";
   import Report from "./lib/Report.svelte";
@@ -23,25 +25,39 @@
   import TopBar from "./lib/TopBar.svelte";
   import Welcome from "./lib/Welcome.svelte";
   import { skippedChecks } from "./lib/auditOptions";
-  import { visible, type AuditRecord, type AuditResult, type Section, type SectionInfo } from "./lib/audit";
+  import { visible, worst, flagged, type AuditRecord, type AuditResult, type Section, type SectionInfo } from "./lib/audit";
 
   // "new" is the audit setup screen, "scanning" the running audit's progress,
-  // "audit" a finished audit's report.
-  type View = "new" | "scanning" | "audit";
+  // "audit" a finished audit's report, "check" one check's own page (id is the
+  // check's id there).
+  type View = "new" | "scanning" | "audit" | "check";
   type Nav = { view: View; id: string | null };
 
   let view: View = "new";
   let viewingId: string | null = null;
 
-  // Open/closed for the history panel lives here, not in Sidebar: both the
-  // top-bar toggle and ⌘B drive it, and it has to survive a relaunch.
+  // Pinned/unpinned for the history panel lives here, not in Sidebar: both the
+  // top-bar toggle and ⌘B drive it, and it has to survive a relaunch. Pinned,
+  // the panel is docked and takes its own column. Unpinned, it is hidden until
+  // the pointer touches the window's left edge, then floats over the content
+  // (a peek) and goes away again when the pointer leaves.
   const SIDEBAR_KEY = "mohtaat:sidebarOpen";
-  let sidebarOpen = true;
+  let sidebarPinned = true;
+  let peeking = false;
+  let peekTimer: ReturnType<typeof setTimeout>;
+
+  function peek(on: boolean) {
+    clearTimeout(peekTimer);
+    if (on) peeking = true;
+    else peekTimer = setTimeout(() => (peeking = false), 200);
+  }
 
   function toggleSidebar() {
-    sidebarOpen = !sidebarOpen;
+    sidebarPinned = !sidebarPinned;
+    clearTimeout(peekTimer);
+    peeking = false;
     try {
-      localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? "1" : "0");
+      localStorage.setItem(SIDEBAR_KEY, sidebarPinned ? "1" : "0");
     } catch {
       // Nothing to persist to; the toggle still works for this session.
     }
@@ -92,6 +108,9 @@
     cursor += 1;
     applyNav(stack[cursor]);
   }
+  function openCheck(id: string) {
+    navigate({ view: "check", id });
+  }
   function goHome() {
     navigate({ view: "new", id: null });
   }
@@ -107,7 +126,7 @@
   let showWelcome = false;
 
   // The audit running right now: one at a time, as the backend allows.
-  type Active = { id: string; admin: boolean; planned: string[]; results: Record<string, Section>; warning: string; usedAdmin: boolean };
+  type Active = { id: string; from: string | null; admin: boolean; planned: string[]; results: Record<string, Section>; warning: string; usedAdmin: boolean };
   let active: Active | null = null;
   $: done = active ? Object.keys(active.results).length : 0;
   $: total = active?.planned.length ?? 0;
@@ -122,6 +141,42 @@
     ? { checks: result.sections.length, high: tally(result, "high", ignored), medium: tally(result, "medium", ignored), low: tally(result, "low", ignored) }
     : null;
   $: latest = history[0] ?? null;
+
+  // The newest saved run of each check, found by walking history newest first;
+  // it drives the rail's dots and a check's own page. A check that was skipped
+  // (needed admin) doesn't count as having run.
+  $: latestBySection = (() => {
+    const m: Record<string, { section: Section; result: AuditResult }> = {};
+    for (const r of history) {
+      const res = resultsById[r.id];
+      if (!res) continue;
+      for (const s of res.sections) if (!m[s.id] && !s.skipped) m[s.id] = { section: s, result: res };
+    }
+    return m;
+  })();
+  // Only checks with something to review get a mark on the rail: a clean or
+  // never-run check stays quiet, so a mark always means "look here".
+  $: railStatus = Object.fromEntries(
+    Object.entries(latestBySection).flatMap(([id, { section }]) => {
+      const n = flagged(section, ignored).length;
+      return n ? [[id, { sev: worst(section, ignored), n }]] : [];
+    }),
+  ) as Record<string, { sev: "high" | "medium" | "low"; n: number }>;
+  $: checkInfo = view === "check" ? sections.find((s) => s.id === viewingId) ?? null : null;
+  $: checkResult = (() => {
+    const hit = view === "check" && viewingId ? latestBySection[viewingId] : null;
+    return hit ? { ...hit.result, id: `${hit.result.id}:${viewingId}`, sections: [hit.section] } : null;
+  })();
+
+  // Reads the newest few saved audits so the rail can show where each check
+  // last stood without opening them one by one.
+  async function warm() {
+    const need = history.slice(0, 12).filter((r) => !resultsById[r.id]);
+    const got = await Promise.all(need.map((r) => GetAudit(r.id).catch(() => null)));
+    const add: Record<string, AuditResult> = {};
+    got.forEach((g, i) => { if (g) add[need[i].id] = g as AuditResult; });
+    if (Object.keys(add).length) resultsById = { ...resultsById, ...add };
+  }
 
   let toast = "";
   let toastTimer: ReturnType<typeof setTimeout>;
@@ -140,7 +195,7 @@
     }
   }
 
-  async function startScan(admin: boolean, checks: string[]) {
+  async function startScan(admin: boolean, checks: string[], from: string | null = null) {
     if (active) {
       navigate({ view: "scanning", id: active.id });
       return;
@@ -148,7 +203,7 @@
     try {
       const id = await StartScan(admin, checks);
       const planned = checks.length ? checks : sections.map((s) => s.id);
-      active = { id, admin, planned, results: {}, warning: "", usedAdmin: false };
+      active = { id, from, admin, planned, results: {}, warning: "", usedAdmin: false };
       navigate({ view: "scanning", id });
     } catch (e) {
       say(String(e));
@@ -236,46 +291,59 @@
 
   onMount(() => {
     try {
-      sidebarOpen = localStorage.getItem(SIDEBAR_KEY) !== "0";
+      sidebarPinned = localStorage.getItem(SIDEBAR_KEY) !== "0";
     } catch {
       // Storage-disabled hosts throw on access; defaulting to open is fine.
     }
 
-    EventsOn("scan:warning", (e: ScanEvent) => {
+    // Unsubscribed on teardown: a remount (hot reload) would otherwise leave
+    // the old instance's listeners eating scan events meant for the new one.
+    const offs: (() => void)[] = [];
+    offs.push(EventsOn("scan:warning", (e: ScanEvent) => {
       if (active?.id === e.id) active = { ...active, warning: e.message ?? "" };
-    });
-    EventsOn("scan:begin", (e: ScanEvent) => {
+    }));
+    offs.push(EventsOn("scan:begin", (e: ScanEvent) => {
       if (active?.id === e.id) active = { ...active, usedAdmin: e.admin };
-    });
-    EventsOn("scan:section", (e: ScanEvent) => {
+    }));
+    offs.push(EventsOn("scan:section", (e: ScanEvent) => {
       if (active?.id === e.id && e.section) active = { ...active, results: { ...active.results, [e.section.id]: e.section } };
-    });
-    EventsOn("scan:done", async (e: ScanEvent) => {
-      await refreshHistory();
+    }));
+    offs.push(EventsOn("scan:done", async (e: ScanEvent) => {
+      const from = active?.id === e.id ? active.from : null;
+      // The audit is over whatever happens while loading its report, so the
+      // running state always clears; otherwise one failed read leaves the
+      // window showing a finished audit as still running.
       try {
+        await refreshHistory();
         const saved = await GetAudit(e.id);
         if (saved) resultsById = { ...resultsById, [e.id]: saved as AuditResult };
       } catch (err) {
         say(String(err));
+      } finally {
+        active = null;
       }
-      active = null;
-      if (viewingId === e.id) replaceNav({ view: "audit", id: e.id });
-    });
-    EventsOn("scan:failed", (e: ScanEvent) => {
+      warm().catch(() => {});
+      // A scan started from a check's page returns to that page.
+      if (viewingId === e.id) replaceNav(from ? { view: "check", id: from } : { view: "audit", id: e.id });
+    }));
+    offs.push(EventsOn("scan:failed", (e: ScanEvent) => {
       active = null;
       say(e.message ?? "The audit failed.");
       if (viewingId === e.id) replaceNav({ view: "new", id: null });
-    });
+    }));
 
     (async () => {
       sections = (await Sections()) ?? [];
       await refreshHistory();
+      warm();
       const st = await State();
       ignored = new Set(st.ignored ?? []);
       version = st.version;
       showWelcome = !st.onboarded;
       recheckFda();
     })();
+
+    return () => offs.forEach((off) => off());
   });
 </script>
 
@@ -285,7 +353,7 @@
 
 <div class="window">
 <TopBar
-  open={sidebarOpen}
+  pinned={sidebarPinned}
   {canBack}
   {canForward}
   {tallies}
@@ -294,18 +362,34 @@
   on:forward={goForward}
 />
 <div class="app-layout">
+<Rail
+  {sections}
+  status={railStatus}
+  homeActive={view === "new"}
+  activeId={view === "check" ? viewingId : null}
+  on:home={goHome}
+  on:open={(e) => openCheck(e.detail)}
+/>
+<div class="side-slot" class:pinned={sidebarPinned}>
+{#if !sidebarPinned && !peeking}
+  <div class="edge" on:mouseenter={() => peek(true)} role="presentation"></div>
+{/if}
 <Sidebar
-  open={sidebarOpen}
+  open={sidebarPinned || peeking}
+  floating={!sidebarPinned}
+  on:pointerenter={() => !sidebarPinned && peek(true)}
+  on:pointerleave={() => !sidebarPinned && peek(false)}
   {version}
   {history}
   error={historyError}
   active={active ? { id: active.id, admin: active.admin, done, total } : null}
-  selectedId={view === "new" ? null : viewingId}
+  selectedId={view === "audit" || view === "scanning" ? viewingId : null}
   on:select={(e) => openAudit(e.detail)}
   on:home={goHome}
   on:guide={() => (showWelcome = true)}
   on:about={() => ShowAbout()}
 />
+</div>
 <div class="shell">
   <main bind:this={main}>
     {#if view === "new"}
@@ -347,6 +431,16 @@
           <button class="ghost" on:click={goHome}>Continue in background</button>
         </div>
       </div>
+    {:else if view === "check" && checkInfo}
+      <CheckView
+        info={checkInfo}
+        result={checkResult}
+        {ignored}
+        scanning={!!active}
+        on:scan={(e) => startScan(e.detail.admin, [checkInfo.id], checkInfo.id)}
+        on:reveal={reveal}
+        on:review={review}
+      />
     {:else if view === "audit" && result}
       <Report
         {result}
@@ -386,6 +480,15 @@
      reserves the bar's height itself. */
   .window { position: relative; height: 100%; }
   .app-layout { display: flex; height: 100%; }
+  /* The docked column. Unpinned it has no width, so the content fills the
+     window and the sidebar floats over it from inside this zero-width slot. */
+  .side-slot { position: relative; flex: none; height: 100%; width: 0; z-index: 4; }
+  .side-slot.pinned { width: auto; }
+  /* A strip down the left edge that wakes the peek; below the top bar so the
+     window controls stay clickable. */
+  .edge {
+    position: absolute; left: 0; top: var(--topbar-h); bottom: 0; width: 8px; z-index: 1;
+  }
   .shell {
     display: flex; flex-direction: column; flex: 1; min-width: 0;
     height: 100%; padding-top: var(--topbar-h);

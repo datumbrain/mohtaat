@@ -14,13 +14,19 @@
   type Line =
     | { kind: "warn" | "hint" | "plain" | "heading"; text: string }
     | { kind: "kv"; k: string; v: string }
-    | { kind: "chips"; items: string[] };
+    | { kind: "chips"; items: string[] }
+    | { kind: "kvchips"; k: string; items: string[] };
 
   function parse(detail: string): Line[] {
     const out: Line[] = [];
     let chips: string[] = [];
     const flush = () => {
-      if (chips.length) out.push({ kind: "chips", items: chips });
+      if (chips.length) {
+        // "Listening on:" plus its chips reads as one labelled row, not two.
+        const prev = out[out.length - 1];
+        if (prev?.kind === "heading") out[out.length - 1] = { kind: "kvchips", k: prev.text, items: chips };
+        else out.push({ kind: "chips", items: chips });
+      }
       chips = [];
     };
     for (const raw of (detail || "").split("\n")) {
@@ -41,12 +47,22 @@
   }
 
   $: lines = parse(finding.detail);
+
+  // Process findings are titled "name (pid 123, user)"; pull that apart so
+  // the name reads as a process and the pid and owner as its details.
+  $: proc = finding.title.match(/^(.+?) \(pid (\d+), ([^)]*)\)$/);
 </script>
 
 <li class="finding" class:reviewed>
   <div class="row">
     <span class="tag {finding.severity}">{finding.severity}</span>
-    <span class="title">{finding.title}</span>
+    {#if proc}
+      <span class="kind" title="Process name">process</span>
+      <span class="proc">{proc[1]}</span>
+      <span class="pid">pid {proc[2]} · {proc[3]}</span>
+    {:else}
+      <span class="title">{finding.title}</span>
+    {/if}
     {#if fresh}<span class="new" title="Not in the previous audit">new</span>{/if}
     <span class="grow"></span>
     <span class="acts">
@@ -71,6 +87,8 @@
           <div class="kv"><span class="k">{l.text}</span></div>
         {:else if l.kind === "kv"}
           <div class="kv"><span class="k">{l.k}</span><span class="v">{l.v}</span></div>
+        {:else if l.kind === "kvchips"}
+          <div class="kv"><span class="k">{l.k}</span><div class="chips">{#each l.items as c}<code>{c}</code>{/each}</div></div>
         {:else if l.kind === "chips"}
           <div class="chips">{#each l.items as c}<code>{c}</code>{/each}</div>
         {:else}
@@ -82,7 +100,7 @@
 </li>
 
 <style>
-  .finding { padding: 9px 12px 10px; border-top: 1px solid var(--rule); user-select: text; }
+  .finding { padding: 6px 12px 7px; border-top: 1px solid var(--rule); user-select: text; }
   .finding:first-child { border-top: none; }
   .finding.reviewed { opacity: 0.5; }
 
@@ -90,8 +108,20 @@
   .title { font-size: 13.5px; font-weight: 500; min-width: 0; word-break: break-word; }
   .grow { flex: 1; }
 
+  /* A process name: monospace on a wash, with a small label, so it reads as
+     a thing running on the Mac rather than a sentence. */
+  .kind {
+    flex: none; font-family: var(--mono); font-size: 9.5px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--ink-faint);
+  }
+  .proc {
+    font-family: var(--mono); font-size: 12.5px; font-weight: 700; min-width: 0; word-break: break-word;
+    padding: 1px 7px; border-radius: 4px; background: var(--card-sunken); color: var(--ink);
+  }
+  .pid { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); white-space: nowrap; }
+
   .tag {
-    flex: none; min-width: 62px; font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    flex: none; min-width: 44px; font-family: var(--mono); font-size: 10px; text-transform: uppercase;
     letter-spacing: 0.03em; padding: 2px 6px; border-radius: 4px;
     white-space: nowrap; text-align: center;
   }
@@ -111,8 +141,8 @@
   .act:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 
   /* Indented to the title, past the severity tag. */
-  .detail { margin: 7px 0 0 72px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
-  .kv { display: grid; grid-template-columns: 108px 1fr; gap: 12px; align-items: baseline; }
+  .detail { margin: 3px 0 0 54px; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: baseline; }
   .k { color: var(--ink-faint); font-size: 12px; }
   .v { font-family: var(--mono); font-size: 11.5px; color: var(--ink); word-break: break-all; }
   .warn { font-weight: 600; color: var(--copy); }
@@ -120,9 +150,9 @@
   .warn.low, .warn.info { color: var(--ink); }
   .hint { color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
   .plain { color: var(--ink-soft); font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
-  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 1px 0 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
   .chips code {
-    font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px;
+    font-family: var(--mono); font-size: 11px; padding: 0 6px; border-radius: 4px;
     color: var(--ink-soft); background: var(--card-sunken); word-break: break-all;
   }
 

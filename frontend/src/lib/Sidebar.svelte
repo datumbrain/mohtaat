@@ -3,9 +3,11 @@
   import { shortcut } from "./platform";
   import type { AuditRecord } from "./audit";
 
-  // Open/closed lives in App, which owns both the ⌘B handler and the top-bar
-  // toggle; this panel only renders the state it's given.
+  // Pinned/peeking lives in App, which owns both the ⌘B handler and the
+  // top-bar toggle; this panel only renders the state it's given. `floating`
+  // is the unpinned case: it overlays the content instead of taking a column.
   export let open = true;
+  export let floating = false;
   // Release tag shown in the footer, next to the guide and About; empty until
   // the backend answers.
   export let version = "";
@@ -49,7 +51,7 @@
   $: past = history.filter((r) => r.id !== active?.id);
 </script>
 
-<aside class="sidebar" class:open aria-hidden={!open}>
+<aside class="sidebar" class:open class:floating aria-hidden={!open} on:pointerenter on:pointerleave>
   <div class="top">
     <button class="new" on:click={() => dispatch("home")} title="New audit ({shortcut('N')})">
       <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
@@ -132,7 +134,7 @@
 </aside>
 
 <style>
-  /* Either open at full width or gone, with no hover-reveal rail. The inner
+  /* Either open at full width or gone, with no rail. The inner
      .content keeps its full width so the panel clips as it slides rather
      than reflowing its contents on every frame; the border collapses too,
      or a 0-width aside still paints a stray hairline. */
@@ -145,6 +147,9 @@
     transition: width 0.16s ease;
   }
   .sidebar.open { width: 260px; border-right-width: 1px; }
+  /* Peeking: laid over the content rather than beside it, lifted by a shadow. */
+  .sidebar.floating { position: absolute; top: 0; left: 0; }
+  .sidebar.floating.open { box-shadow: var(--shadow); }
 
   /* The window's top bar floats over this panel, so the list starts below
      it: a fixed spacer rather than padding, or the list would scroll up

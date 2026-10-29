@@ -9,6 +9,9 @@
 
   export let result: AuditResult;
   export let ignored: Set<string>;
+  // Inside a single check's page: no verdict or caveats, and the check opens
+  // unfolded even when it found nothing.
+  export let embedded = false;
 
   const dispatch = createEventDispatcher<{
     reveal: string;
@@ -52,7 +55,7 @@
   $: if (result.id !== filterFor) {
     filterFor = result.id;
     sevFilter = "all"; query = ""; showInfo = false; showReviewed = false;
-    collapsed = new Set(result.sections.filter((s) => flagged(s, ignored).length === 0).map((s) => s.id));
+    collapsed = embedded ? new Set() : new Set(result.sections.filter((s) => flagged(s, ignored).length === 0).map((s) => s.id));
   }
   function toggleFold(id: string) {
     const next = new Set(collapsed);
@@ -94,7 +97,8 @@
   $: allFolded = cards.length > 0 && cards.every((c) => collapsed.has(c.sec.id));
 </script>
 
-<div class="page">
+<div class="page" class:embedded>
+  {#if !embedded}
   <header class="verdict">
     <div class="verdict-text">
       <span class="tag {verdict.sev}">{verdict.sev}</span>
@@ -106,14 +110,15 @@
       <button class="go" on:click={() => dispatch("rerun")}>Audit again</button>
     </div>
   </header>
+  {/if}
 
-  {#if skipped.length || partial.length}
+  {#if !embedded && (skipped.length || partial.length)}
     <p class="note">
       {#if skipped.length}{skipped.length} {skipped.length === 1 ? "check was" : "checks were"} skipped{/if}{#if skipped.length && partial.length}{" "}and{" "}{/if}{#if partial.length}{partial.length} ran with partial coverage{/if}
       because admin rights were not used. Start a <b>New audit</b> with admin checks for the full picture.
     </p>
   {/if}
-  {#if privacyError}
+  {#if !embedded && privacyError}
     <p class="note">
       {privacyError}
       <button class="lnk" on:click={() => OpenFullDiskAccess()}>Open Full Disk Access settings</button>
@@ -123,7 +128,7 @@
   <div class="toolbar">
     <div class="chips" role="group" aria-label="Filter by severity">
       <button class="chip" class:on={sevFilter === "all"} on:click={() => (sevFilter = "all")}>
-        All <span>{high + medium + low}</span>
+        All <span title="Findings to review across every check">{high + medium + low}</span>
       </button>
       {#each sevChips as { sev, n }}
         {#if n}
@@ -150,16 +155,15 @@
         <button class="fold" aria-expanded={!collapsed.has(c.sec.id)} title={collapsed.has(c.sec.id) ? "Expand" : "Collapse"}>
           <svg class="chev" class:shut={collapsed.has(c.sec.id)} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <span class="tag {c.state}">{c.state}</span>
         <span class="fname">{c.sec.title}</span>
-        <span class="fcount">
-          {#if c.sec.skipped}needs admin{:else}{c.flaggedN} flagged{#if c.infoN} · {c.infoN} info{/if}{#if c.sec.partial} · partial{/if}{/if}
+        <span class="fcount {c.state}" title={c.infoN ? `${c.infoN} informational ${c.infoN === 1 ? "item" : "items"} hidden. Turn on Informational above to see them.` : ""}>
+          {#if c.sec.skipped}needs admin{:else if c.flaggedN}{c.flaggedN} to review{:else}clean{/if}{#if c.sec.partial && !c.sec.skipped} · partial{/if}
         </span>
         <span class="grow"></span>
-        <span class="ms">{c.sec.durationMs.toLocaleString()} ms</span>
+        <span class="ms">took {(c.sec.durationMs / 1000).toFixed(1)}s</span>
       </div>
       {#if !collapsed.has(c.sec.id)}
-        <div class="fdesc">{c.sec.description}</div>
+        {#if !embedded}<div class="fdesc">{c.sec.description}</div>{/if}
         {#if c.sec.skipped}
           <p class="inline-note">{c.sec.skipped}</p>
         {:else}
@@ -190,6 +194,9 @@
 
 <style>
   .page { padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 12px; max-width: 1100px; }
+
+  /* Inside a check's page the parent already sets the margins. */
+  .page.embedded { padding: 0; max-width: none; }
 
   .verdict { display: flex; align-items: flex-end; gap: 20px; flex-wrap: wrap; padding: 6px 2px 4px; animation: rise 0.3s ease both; }
   .verdict-text { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -254,12 +261,15 @@
   .fold:hover { background: var(--card); color: var(--ink); }
   .chev { display: block; transition: transform 0.12s; }
   .chev.shut { transform: rotate(-90deg); }
-  .fname { font-family: var(--serif); font-size: 19px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .fname { font-family: var(--sans); font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .fcount { font-family: var(--mono); font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
+  .fcount.high { color: var(--danger); }
+  .fcount.medium { color: var(--copy); }
+  .fcount.clean, .fcount.skipped { color: var(--ink-faint); }
   .ms { font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; }
   .grow { flex: 1; }
   .fdesc {
-    padding: 6px 12px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+    padding: 4px 12px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
     font-size: 12px; color: var(--ink-faint);
   }
   .inline-note { margin: 0; padding: 9px 12px; font-size: 12.5px; color: var(--ink-soft); }

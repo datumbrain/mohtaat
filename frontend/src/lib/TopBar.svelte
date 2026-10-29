@@ -6,7 +6,8 @@
   // out. Kept local so the bar doesn't reach back into App for types.
   type Tallies = { checks: number; high: number; medium: number; low: number };
 
-  export let open = true;
+  // Whether the sidebar is pinned open (docked) rather than peek-on-hover.
+  export let pinned = true;
   export let canBack = false;
   export let canForward = false;
   export let tallies: Tallies | null = null;
@@ -21,11 +22,11 @@
 <header class="topbar" style="--wails-draggable:drag">
   <button
     class="toggle"
-    class:open
+    class:pinned
     on:click={() => dispatch("toggle")}
-    title="Toggle sidebar ({shortcut('B')})"
-    aria-label="Toggle sidebar"
-    aria-pressed={open}
+    title="{pinned ? 'Unpin' : 'Pin'} sidebar ({shortcut('B')})"
+    aria-label="Pin sidebar"
+    aria-pressed={pinned}
     style="--wails-draggable:no-drag"
   >
     <!-- A panel-left glyph: the frame is the window, the filled column is the
@@ -121,10 +122,10 @@
     color: var(--ink-faint);
   }
   .toggle:hover { color: var(--ink); background: var(--rule); }
-  /* Closed: the sidebar column is drawn as an empty slot, not a filled one. */
+  /* Unpinned: the sidebar column is drawn as an empty slot, not a filled one. */
   .toggle .fill { opacity: 0; }
-  .toggle.open { color: var(--ink-soft); }
-  .toggle.open .fill { opacity: 1; }
+  .toggle.pinned { color: var(--ink-soft); }
+  .toggle.pinned .fill { opacity: 1; }
 
   .measure {
     display: flex; align-items: center; gap: 8px; min-width: 0;
