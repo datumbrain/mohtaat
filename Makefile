@@ -29,6 +29,13 @@ WAILS   ?= wails
 # `make release` build both.
 HOST_ARCH := $(shell uname -m 2>/dev/null)
 PLATFORM ?= darwin/$(if $(filter arm64,$(HOST_ARCH)),arm64,amd64)
+ARCH := $(word 2,$(subst /, ,$(PLATFORM)))
+
+# The privileged helper built into the bundle (cmd/mohtaatd), its signing
+# identifier, and the launchd plist it is registered with.
+HELPER       := mohtaatd
+HELPER_ID    := com.datumbrain.mohtaat.helper
+HELPER_PLIST := $(HELPER_ID).plist
 
 # Signing identity for the bundle. "-" is ad-hoc: not trusted by Gatekeeper,
 # but a *valid, consistent* signature, which is the difference between macOS
@@ -87,13 +94,24 @@ app:
 	@# wails runs its own frontend build, and vite empties the output directory
 	@# on the way through — taking the committed placeholder with it.
 	@touch $(FRONTEND_KEEP)
+	@# The admin helper (cmd/mohtaatd) ships inside the bundle: its binary next
+	@# to the app's, and the launchd plist SMAppService registers it from.
+	CGO_ENABLED=1 GOOS=darwin GOARCH=$(ARCH) $(GO) build -trimpath -o $(APP_DIR)/Contents/MacOS/$(HELPER) ./cmd/$(HELPER)
+	@mkdir -p $(APP_DIR)/Contents/Library/LaunchDaemons
+	@cp build/darwin/$(HELPER_PLIST) $(APP_DIR)/Contents/Library/LaunchDaemons/
 	@# Go ad-hoc signs the inner binary but nothing signs the bundle, leaving a
 	@# signature that claims resources it does not cover. macOS reads that as
 	@# corruption and refuses the app as "damaged" — the dialog where
 	@# right-click Open does not help. Signing the bundle makes it consistent.
 	@# A real identity also needs the hardened runtime and a secure timestamp,
 	@# or notarisation rejects the bundle; ad-hoc signing can have neither.
-	@codesign --force --deep $(if $(filter-out -,$(SIGN_IDENTITY)),--options runtime --timestamp) \
+	@# The helper is signed first, under its own identifier, and the bundle
+	@# after it without --deep, which would re-sign the helper under a
+	@# made-up identifier.
+	@codesign --force $(if $(filter-out -,$(SIGN_IDENTITY)),--options runtime --timestamp) \
+		--identifier $(HELPER_ID) --sign "$(SIGN_IDENTITY)" $(APP_DIR)/Contents/MacOS/$(HELPER) \
+		&& echo "  signed the admin helper ($(HELPER_ID))"
+	@codesign --force $(if $(filter-out -,$(SIGN_IDENTITY)),--options runtime --timestamp) \
 		--sign "$(SIGN_IDENTITY)" $(APP_DIR) 2>/dev/null \
 		&& echo "  signed the bundle ($(SIGN_IDENTITY))" \
 		|| echo "  WARNING: codesign failed; the app will be refused as damaged"

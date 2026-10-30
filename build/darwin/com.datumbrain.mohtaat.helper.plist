@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Mohtaat's privileged helper. Copied into the app bundle at
+     Contents/Library/LaunchDaemons by `make app` and registered from the app
+     with SMAppService; the user approves it once in Login Items. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.datumbrain.mohtaat.helper</string>
+    <key>BundleProgram</key>
+    <string>Contents/MacOS/mohtaatd</string>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.datumbrain.mohtaat</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+</dict>
+</plist>

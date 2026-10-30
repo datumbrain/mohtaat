@@ -42,25 +42,49 @@ export const worst = (r: Section | undefined, ignored: Set<string>): Severity =>
 
 export const bySeverity = (a: Finding, b: Finding) => RANK[b.severity] - RANK[a.severity];
 
-// One past audit, as history.go summarizes it for the sidebar.
-export type AuditRecord = {
-  id: string;
-  startedAt: string;
+// Where one check stands (checks.go): its latest result, when it ran, and
+// the flagged IDs of the run before. previous is null after a first run, so
+// nothing in it is marked new.
+export type CheckState = {
+  section: Section;
+  scannedAt: string;
   admin: boolean;
-  checks: number;
-  high: number;
-  medium: number;
-  low: number;
-  info: number;
-  skipped: number;
-};
-
-// A finished audit's full report. previous is null for the first audit ever,
-// so nothing in it is marked new.
-export type AuditResult = {
-  id: string;
-  startedAt: string;
-  admin: boolean;
-  sections: Section[];
   previous: string[] | null;
 };
+
+// The admin helper's registration, as helper_darwin.go reports it.
+export type HelperStatus = "notRegistered" | "requiresApproval" | "enabled" | "unavailable";
+
+// A check's state older than this is shown as stale.
+export const STALE_MS = 24 * 60 * 60 * 1000;
+
+export const isStale = (st: CheckState | undefined, now = Date.now()) =>
+  !!st && now - new Date(st.scannedAt).getTime() > STALE_MS;
+
+// What the check list and the overview say about one check.
+export type Status =
+  | { kind: "review"; sev: "high" | "medium" | "low"; n: number }
+  | { kind: "clean" }
+  | { kind: "needsAdmin" }
+  | { kind: "notScanned" };
+
+export function statusOf(st: CheckState | undefined, ignored: Set<string>): Status {
+  if (!st) return { kind: "notScanned" };
+  if (st.section.skipped) return { kind: "needsAdmin" };
+  const n = flagged(st.section, ignored).length;
+  if (n) return { kind: "review", sev: worst(st.section, ignored) as "high" | "medium" | "low", n };
+  return { kind: "clean" };
+}
+
+export function relTime(iso: string, now = Date.now()): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const minutes = Math.floor((now - then) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString();
+}

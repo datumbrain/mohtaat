@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -48,6 +49,28 @@ func (e *Env) RunPrivileged(ctx context.Context) error {
 	}
 	e.Priv = splitPriv(string(out))
 	return nil
+}
+
+// CollectPrivileged runs the privileged batch directly. It is for the helper
+// daemon (cmd/mohtaatd), which is already root, so there is no prompt; home is
+// the caller's home folder, looked up by the daemon from the caller's uid.
+func CollectPrivileged(ctx context.Context, home string) (map[string]string, error) {
+	if !filepath.IsAbs(home) || strings.ContainsAny(home, `'"\`) {
+		return nil, fmt.Errorf("unsupported home path")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*cmdTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/sh", "-c", privScript(home)).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("privileged batch failed: %w", err)
+	}
+	return splitPriv(string(out)), nil
+}
+
+// UsePrivileged stores a privileged batch collected elsewhere (the helper)
+// and marks the scan as running with admin rights.
+func (e *Env) UsePrivileged(priv map[string]string) {
+	e.Priv, e.Admin = priv, true
 }
 
 func splitPriv(out string) map[string]string {

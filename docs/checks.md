@@ -20,13 +20,16 @@ Every check is read-only and uses fixed commands. Severity is a hint, not a verd
 
 ## Admin rights
 
-Ticking **Include admin checks** shows the normal macOS password dialog **once**. One batch of six read-only commands (`lsof`, `sfltool dumpbtm`, `crontab -l`, `profiles list`, two `sqlite3` SELECTs) runs as root; everything else runs as you. Without it, those checks are skipped or marked partial.
+Five checks see more as administrator. One batch of six read-only commands (`lsof`, `sfltool dumpbtm`, `crontab -l`, `profiles list`, two `sqlite3` SELECTs) runs as root; everything else runs as you.
 
-Reading the privacy database may additionally need **Full Disk Access** for Mohtaat. The app tells you when that is the case.
+- **Admin helper (recommended).** `mohtaatd`, shipped inside the app, is registered once with macOS (`SMAppService`) and approved in System Settings → Login Items. It runs that same fixed batch and nothing else, takes no input from the app, and answers only Mohtaat signed by the same team and run by an administrator. Scans then never ask for a password. Set it up from the setup guide or the check list; remove it the same way or in Login Items. Needs macOS 13 or later and the installed app (not `wails dev`).
+- **Password, once.** Without the helper, admin checks show *needs admin* (or *partial*) instead of prompting. A check's page, or the banner on the overview, can run them once behind the normal macOS password dialog.
+
+Reading the privacy database may additionally need **Full Disk Access** for Mohtaat (and possibly for `mohtaatd`). The setup guide checks it live.
 
 ## Reviewing findings
 
-*Mark as reviewed* hides a finding you have checked (stored in `~/Library/Application Support/Mohtaat/state.json`). Findings that were not in the previous scan get a **new** badge. *Export* writes a Markdown report.
+*Mark as reviewed* hides a finding you have checked (stored in `~/Library/Application Support/Mohtaat/state.json`, by finding ID, so it survives rescans). Each check keeps only its latest result in `checks.json`, plus the flagged IDs of the run before; findings that were not flagged last time get a **new** badge. *Export* writes the current state as a Markdown report.
 
 ## Limits
 

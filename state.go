@@ -8,14 +8,13 @@ import (
 	"sync"
 )
 
-// state is the only thing Mohtaat persists: findings the user chose to ignore
-// and the IDs seen in the previous scan (to flag what is new).
+// state is what the user decided, kept apart from what the checks found
+// (checks.json): findings marked as reviewed, keyed by finding ID so the mark
+// survives rescans, and whether the setup guide has been seen.
 type state struct {
 	mu        sync.Mutex
 	path      string
 	Ignored   []string `json:"ignored"`
-	Previous  []string `json:"previous"`
-	LastScan  int64    `json:"lastScan"`
 	Onboarded bool     `json:"onboarded"`
 }
 
@@ -42,10 +41,10 @@ func (s *state) saveLocked() {
 	}
 }
 
-func (s *state) snapshot() (ignored, previous []string, last int64) {
+func (s *state) ignored() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]string{}, s.Ignored...), append([]string{}, s.Previous...), s.LastScan
+	return append([]string{}, s.Ignored...)
 }
 
 func (s *state) setIgnored(id string, on bool) {
@@ -61,13 +60,6 @@ func (s *state) setIgnored(id string, on bool) {
 		out = append(out, id)
 	}
 	s.Ignored = out
-	s.saveLocked()
-}
-
-func (s *state) recordScan(ids []string, at int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.Previous, s.LastScan = ids, at
 	s.saveLocked()
 }
 

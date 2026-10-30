@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"mohtaat/internal/audit"
+	"mohtaat/internal/helper"
 )
 
 // version is the GitHub release tag (vMAJOR.MINOR.PATCH.YYMMDD), stamped at
@@ -21,18 +22,19 @@ var version = "dev"
 
 // App is bound to the frontend; its exported methods become JS functions.
 type App struct {
-	ctx context.Context
-	st  *state
+	ctx    context.Context
+	st     *state
+	checks *checkStore
 
 	mu       sync.Mutex
 	scanning bool
 }
 
-func NewApp() *App { return &App{st: openState()} }
+func NewApp() *App { return &App{st: openState(), checks: openChecks()} }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
-// SectionInfo lists the checks so the UI can draw its sidebar before results arrive.
+// SectionInfo lists the checks so the UI can draw its check list before results arrive.
 type SectionInfo struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
@@ -49,21 +51,46 @@ func (a *App) Sections() []SectionInfo {
 	return out
 }
 
-// AppState is what the UI needs at launch and after each scan.
-type AppState struct {
-	Ignored   []string `json:"ignored"`
-	Previous  []string `json:"previous"`
-	LastScan  int64    `json:"lastScan"`
-	Host      string   `json:"host"`
-	OS        string   `json:"os"`
-	Version   string   `json:"version"`
-	Onboarded bool     `json:"onboarded"`
+// Current is how this Mac stands as far as Mohtaat knows: every check's
+// latest result, the permissions it has, and what the user has decided.
+type Current struct {
+	Checks         map[string]CheckState `json:"checks"`
+	Helper         string                `json:"helper"`
+	FullDiskAccess bool                  `json:"fullDiskAccess"`
+	Scanning       bool                  `json:"scanning"`
+	Ignored        []string              `json:"ignored"`
+	Host           string                `json:"host"`
+	OS             string                `json:"os"`
+	Version        string                `json:"version"`
+	Onboarded      bool                  `json:"onboarded"`
 }
 
-func (a *App) State() AppState {
-	ig, pv, last := a.st.snapshot()
+func (a *App) Current() Current {
 	host, _ := os.Hostname()
-	return AppState{ig, pv, last, host, macVersion(), version, a.st.onboarded()}
+	a.mu.Lock()
+	scanning := a.scanning
+	a.mu.Unlock()
+	return Current{
+		Checks:         a.checks.snapshot(),
+		Helper:         helperStatus(),
+		FullDiskAccess: a.HasFullDiskAccess(),
+		Scanning:       scanning,
+		Ignored:        a.st.ignored(),
+		Host:           host,
+		OS:             macVersion(),
+		Version:        version,
+		Onboarded:      a.st.onboarded(),
+	}
+}
+
+// Permissions is the part of Current the setup guide polls.
+type Permissions struct {
+	Helper         string `json:"helper"`
+	FullDiskAccess bool   `json:"fullDiskAccess"`
+}
+
+func (a *App) Permissions() Permissions {
+	return Permissions{Helper: helperStatus(), FullDiskAccess: a.HasFullDiskAccess()}
 }
 
 func macVersion() string {
@@ -75,114 +102,116 @@ func macVersion() string {
 }
 
 // StartScan runs the listed checks (all of them when none are listed) in the
-// background and returns the new audit's ID. Progress arrives as events, each
-// carrying that ID: "scan:section" (one per finished check), "scan:warning",
-// "scan:done" (with its history entry) and "scan:failed".
-func (a *App) StartScan(admin bool, checks []string) (string, error) {
+// background. Admin checks go through the helper when it is approved. Without
+// it they are skipped or partial, unless password is set, in which case macOS
+// asks for an administrator password for this one scan.
+//
+// Progress arrives as events: "scan:begin", "scan:check" (one per finished
+// check, carrying its new state), "scan:warning", "scan:done".
+func (a *App) StartScan(checks []string, password bool) error {
 	picked := audit.Pick(checks)
 	if len(picked) == 0 {
-		return "", errors.New("choose at least one check")
+		return errors.New("choose at least one check")
 	}
 	a.mu.Lock()
 	if a.scanning {
 		a.mu.Unlock()
-		return "", errors.New("an audit is already running")
+		return errors.New("a scan is already running")
 	}
 	a.scanning = true
 	a.mu.Unlock()
 
-	id := newAuditID(time.Now())
-	go a.runScan(id, admin, picked)
-	return id, nil
+	go a.runScan(picked, password)
+	return nil
 }
 
 // ScanEvent is the payload of every scan:* event.
 type ScanEvent struct {
-	ID      string         `json:"id"`
-	Section *audit.Section `json:"section,omitempty"`
-	Admin   bool           `json:"admin"`
-	Message string         `json:"message,omitempty"`
-	Record  *AuditRecord   `json:"record,omitempty"`
+	Checks  []string    `json:"checks,omitempty"`
+	Admin   bool        `json:"admin"`
+	Message string      `json:"message,omitempty"`
+	ID      string      `json:"id,omitempty"`
+	State   *CheckState `json:"state,omitempty"`
 }
 
-func (a *App) runScan(id string, admin bool, checks []audit.Check) {
+func (a *App) runScan(checks []audit.Check, password bool) {
 	defer func() {
 		a.mu.Lock()
 		a.scanning = false
 		a.mu.Unlock()
+		runtime.EventsEmit(a.ctx, "scan:done", ScanEvent{})
 	}()
-	started := time.Now()
 	home, _ := os.UserHomeDir()
 	env := audit.NewEnv(home)
 	ctx := context.Background()
 
-	if admin {
-		if err := env.RunPrivileged(ctx); err != nil {
-			runtime.EventsEmit(a.ctx, "scan:warning", ScanEvent{ID: id, Message: err.Error() + ". Continuing without admin rights."})
-		} else {
-			env.Admin = true
+	ids := make([]string, len(checks))
+	needsAdmin := false
+	for i, c := range checks {
+		ids[i] = c.ID
+		needsAdmin = needsAdmin || c.NeedsAdmin
+	}
+
+	if needsAdmin {
+		warn := func(msg string) {
+			runtime.EventsEmit(a.ctx, "scan:warning", ScanEvent{Message: msg})
+		}
+		switch {
+		case helperStatus() == helperEnabled:
+			if priv, err := helper.Collect(ctx, helper.SocketPath); err != nil {
+				warn(err.Error() + ". Admin checks ran without admin rights.")
+			} else {
+				env.UsePrivileged(priv)
+			}
+		case password:
+			if err := env.RunPrivileged(ctx); err != nil {
+				warn(err.Error() + ". Admin checks ran without admin rights.")
+			} else {
+				env.Admin = true
+			}
 		}
 	}
-	runtime.EventsEmit(a.ctx, "scan:begin", ScanEvent{ID: id, Admin: env.Admin})
+	runtime.EventsEmit(a.ctx, "scan:begin", ScanEvent{Checks: ids, Admin: env.Admin})
 
-	secs := audit.Scan(ctx, env, checks, func(s audit.Section) {
-		runtime.EventsEmit(a.ctx, "scan:section", ScanEvent{ID: id, Section: &s})
+	audit.Scan(ctx, env, checks, func(s audit.Section) {
+		st, err := a.checks.record(s, env.Admin, time.Now())
+		if err != nil {
+			runtime.EventsEmit(a.ctx, "scan:warning", ScanEvent{Message: "Could not save " + s.Title + ": " + err.Error()})
+		}
+		runtime.EventsEmit(a.ctx, "scan:check", ScanEvent{ID: s.ID, State: &st})
 	})
-
-	// "New" means not flagged in the audit before this one.
-	var previous []string
-	if hist, _ := loadHistory(); len(hist) > 0 {
-		if prev, _ := loadResult(hist[0].ID); prev != nil {
-			previous = flaggedIDs(prev.Sections)
-		}
-	}
-	res := &AuditResult{ID: id, StartedAt: started.Format(time.RFC3339), Admin: env.Admin, Sections: secs, Previous: previous}
-	rec, err := recordAudit(res)
-	if err != nil {
-		runtime.EventsEmit(a.ctx, "scan:failed", ScanEvent{ID: id, Message: "Could not save this audit: " + err.Error()})
-		return
-	}
-	a.st.recordScan(flaggedIDs(secs), started.Unix())
-	runtime.EventsEmit(a.ctx, "scan:done", ScanEvent{ID: id, Admin: env.Admin, Record: &rec})
 }
-
-// ListAudits returns past audits, newest first.
-func (a *App) ListAudits() ([]AuditRecord, error) { return loadHistory() }
-
-// GetAudit returns a past audit's full report, or nil if it is no longer kept.
-func (a *App) GetAudit(id string) (*AuditResult, error) { return loadResult(id) }
 
 func (a *App) Ignore(id string)   { a.st.setIgnored(id, true) }
 func (a *App) Unignore(id string) { a.st.setIgnored(id, false) }
 
-// ExportReport asks where to save, then writes a Markdown report of the given audit.
-func (a *App) ExportReport(id string) (string, error) {
-	res, err := loadResult(id)
-	if err != nil {
-		return "", err
+// ExportReport asks where to save, then writes a Markdown report of the
+// current state of every check.
+func (a *App) ExportReport() (string, error) {
+	cur := a.checks.snapshot()
+	if len(cur) == 0 {
+		return "", errors.New("nothing has been scanned yet")
 	}
-	if res == nil {
-		return "", errors.New("this audit is no longer kept")
-	}
-	secs, adm := res.Sections, res.Admin
-	at, err := time.Parse(time.RFC3339, res.StartedAt)
-	if err != nil {
-		at = time.Now()
-	}
+	now := time.Now()
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Save audit report",
-		DefaultFilename: "mohtaat-report-" + at.Format("2006-01-02") + ".md",
+		Title:           "Save report",
+		DefaultFilename: "mohtaat-report-" + now.Format("2006-01-02") + ".md",
 	})
 	if err != nil || path == "" {
 		return "", err
 	}
-	ig, _, _ := a.st.snapshot()
 	im := map[string]bool{}
-	for _, id := range ig {
+	for _, id := range a.st.ignored() {
 		im[id] = true
 	}
+	var states []CheckState
+	for _, c := range audit.All() {
+		if st, ok := cur[c.ID]; ok {
+			states = append(states, st)
+		}
+	}
 	host, _ := os.Hostname()
-	return path, os.WriteFile(path, []byte(buildReport(host, macVersion(), at, adm, secs, im)), 0o600)
+	return path, os.WriteFile(path, []byte(buildReport(host, macVersion(), now, states, im)), 0o600)
 }
 
 // Reveal shows a file in Finder.
@@ -202,7 +231,7 @@ func (a *App) OpenFullDiskAccess() error {
 	return exec.Command("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").Run()
 }
 
-// FinishOnboarding remembers that the welcome guide has been seen.
+// FinishOnboarding remembers that the setup guide has been seen.
 func (a *App) FinishOnboarding() { a.st.setOnboarded() }
 
 // HasFullDiskAccess reports whether Mohtaat can read the protected privacy
