@@ -21,11 +21,16 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:     "Mohtaat",
-		Width:     1100,
-		Height:    740,
-		MinWidth:  780,
-		MinHeight: 520,
+		Title: "Mohtaat",
+		// The report reads best at about 1100px of content. Below the minimum
+		// the overview's two panels and a finding's details no longer fit side
+		// by side; above the maximum the content would only gain empty margins.
+		Width:     1180,
+		Height:    780,
+		MinWidth:  900,
+		MinHeight: 620,
+		MaxWidth:  1720,
+		MaxHeight: 1400,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

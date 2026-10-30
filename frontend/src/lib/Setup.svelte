@@ -128,7 +128,7 @@
           </p>
         {:else if helper === "notRegistered"}
           <p class="act">
-            <button class="btn primary" disabled={busy} on:click={install}>{busy ? "Installing…" : "Install helper"}</button>
+            <button class="btn primary" disabled={busy} on:click={install}><span class="swap"><span aria-hidden={!(busy)}>Installing…</span><span aria-hidden={busy}>Install helper</span></span></button>
             <span class="faint">Opens System Settings to approve it.</span>
           </p>
         {:else}
@@ -206,7 +206,7 @@
         <button class="btn primary" on:click={() => dispatch("finish", { scan: true })}>Scan now</button>
       {:else}
         <button class="btn primary" on:click={() => go(step + 1)}>
-          {(step === 1 && helper !== "enabled") || (step === 2 && !fda) ? "Skip for now" : "Continue"}
+          <span class="swap"><span aria-hidden={!((step === 1 && helper !== "enabled") || (step === 2 && !fda))}>Skip for now</span><span aria-hidden={(step === 1 && helper !== "enabled") || (step === 2 && !fda)}>Continue</span></span>
         </button>
       {/if}
     </div>

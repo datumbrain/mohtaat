@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
   import FindingRow from "./FindingRow.svelte";
+  import { iconFor } from "./checkIcons";
   import {
     RANK, bySeverity, flagged, isStale, relTime, visible, worst,
     type CheckState, type Finding, type Section,
@@ -125,14 +126,18 @@
         <button class="fold" aria-expanded={!collapsed.has(c.sec.id)} title={collapsed.has(c.sec.id) ? "Expand" : "Collapse"}>
           <svg class="chev" class:shut={collapsed.has(c.sec.id)} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        <span class="glyph" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="15" height="15">{#each iconFor(c.sec.id) as d}<path {d} />{/each}</svg>
+        </span>
         {#if embedded}
           <span class="fname">{c.sec.title}</span>
         {:else}
           <button class="fname link" on:click|stopPropagation={() => dispatch("open", c.sec.id)} title="Open this check">{c.sec.title}</button>
         {/if}
-        <span class="fcount {c.state}" title={c.infoN ? `${c.infoN} informational ${c.infoN === 1 ? "item" : "items"} hidden. Turn on Informational above to see them.` : ""}>
-          {#if c.sec.skipped}needs admin{:else if c.flaggedN}{c.flaggedN} to review{:else}clean{/if}{#if c.sec.partial && !c.sec.skipped} · partial{/if}
+        <span class="fcount {c.state}" title={c.infoN ? `${c.infoN} informational ${c.infoN === 1 ? "item" : "items"} hidden. Turn on Informational below to see them.` : ""}>
+          {#if c.sec.skipped}needs admin{:else if c.flaggedN}{c.flaggedN} to review{:else}clean{/if}
         </span>
+        {#if c.sec.partial && !c.sec.skipped}<span class="partial" title="This check sees more with admin rights">partial view</span>{/if}
         <span class="grow"></span>
         {#if stateById[c.sec.id]}
           {@const st = stateById[c.sec.id]}
@@ -146,7 +151,6 @@
         {#if c.sec.skipped}
           <p class="inline-note">{c.sec.skipped}</p>
         {:else}
-          {#if c.sec.partial}<p class="inline-note">Partial results: this check sees more with admin rights.</p>{/if}
           {#if c.sec.error}<p class="inline-note">{c.sec.error}</p>{/if}
           {#if c.items.length}
             <ul class="findings">
@@ -174,7 +178,14 @@
 </div>
 
 <style>
-  .page { padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 12px; max-width: 1100px; }
+  /* Centred in a wide window rather than pinned left with empty space on
+     one side. */
+  /* 8px at the top lines the first heading up with the first row of the
+     check list (the top bar plus its 8px of padding). */
+  /* Grows to fill its parent, at least the window's height, so the filter
+     row (margin-top: auto) sits at the bottom even when there is little to
+     show. */
+  .page { padding: 8px var(--gutter) 24px; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1180px; margin: 0 auto; flex: 1 0 auto; }
 
   /* Inside a check's page the parent already sets the margins. */
   .page.embedded { padding: 0; max-width: none; }
@@ -183,7 +194,7 @@
     /* Docked to the bottom of the scroll area like dedup's filter row, so
        search and filters stay in reach while the checks scroll. */
     order: 99; position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    margin: 0 -18px -24px; padding: 8px 18px; background: var(--paper); border-top: 1px solid var(--rule);
+    margin: auto calc(-1 * var(--gutter)) -24px; padding: 8px var(--gutter); background: var(--paper); border-top: 1px solid var(--rule);
   }
   .chips { display: flex; gap: 6px; }
   .divider { width: 1px; height: 16px; background: var(--rule-strong); margin: 0 2px; }
@@ -213,26 +224,32 @@
   .fhead {
     cursor: pointer; user-select: none;
     display: flex; align-items: center; gap: 10px;
-    padding: 7px 12px; background: var(--card-sunken);
+    padding: 10px 14px; border-bottom: 1px solid var(--rule);
   }
-  .fold { flex: none; width: 24px; height: 24px; margin: -3px 0 -3px -4px; display: grid; place-items: center; border-radius: 5px; color: var(--ink-soft); }
-  .fold:hover { background: var(--card); color: var(--ink); }
+  .fold { flex: none; width: 22px; height: 22px; margin: -3px -4px -3px -6px; display: grid; place-items: center; border-radius: 5px; color: var(--ink-faint); }
+  .fold:hover { background: var(--card-sunken); color: var(--ink); }
   .chev { display: block; transition: transform 0.12s; }
   .chev.shut { transform: rotate(-90deg); }
-  .fname { font-family: var(--sans); font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .fcount { font-family: var(--mono); font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
+  .glyph {
+    flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px;
+    background: var(--card-sunken); color: var(--ink-soft);
+  }
+  .glyph svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .fname { font-family: var(--sans); font-size: 14.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--ink); }
+  .fname.link { padding: 0; text-align: left; }
+  .fname.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .fcount { font-size: 12.5px; color: var(--ink-soft); white-space: nowrap; }
   .fcount.high { color: var(--danger); }
   .fcount.medium { color: var(--copy); }
   .fcount.clean, .fcount.skipped { color: var(--ink-faint); }
-  .fname.link { padding: 0; text-align: left; }
-  .fname.link:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .ms { font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; }
+  .partial {
+    font-size: 11px; color: var(--ink-faint); white-space: nowrap;
+    padding: 1px 7px; border-radius: 99px; border: 1px solid var(--rule-strong);
+  }
+  .ms { font-size: 11.5px; color: var(--ink-faint); white-space: nowrap; }
   .ms.stale { color: var(--copy); }
   .grow { flex: 1; }
-  .fdesc {
-    padding: 4px 12px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
-    font-size: 12px; color: var(--ink-faint);
-  }
+  .fdesc { padding: 8px 16px 2px; font-size: 12.5px; color: var(--ink-faint); }
   .inline-note { margin: 0; padding: 9px 12px; font-size: 12.5px; color: var(--ink-soft); }
   .inline-note + .inline-note { border-top: 1px solid var(--rule); }
   .findings { list-style: none; margin: 0; padding: 0; }

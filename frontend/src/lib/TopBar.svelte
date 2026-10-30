@@ -2,15 +2,13 @@
   import { createEventDispatcher } from "svelte";
   import { shortcut } from "./platform";
 
-  // What the last audit found, by severity, after reviewed items are taken
-  // out. Kept local so the bar doesn't reach back into App for types.
-  type Tallies = { checks: number; high: number; medium: number; low: number };
-
-  // Whether the sidebar is pinned open (docked) rather than peek-on-hover.
+  // Whether the check list is expanded (icons and names) or collapsed to icons.
   export let pinned = true;
   export let canBack = false;
   export let canForward = false;
-  export let tallies: Tallies | null = null;
+  // The scan running now, if any. It shows at the right of the bar, where a
+  // browser shows a page loading, rather than as a line across the window.
+  export let progress: { done: number; total: number } | null = null;
 
   const dispatch = createEventDispatcher<{ toggle: void; back: void; forward: void }>();
 </script>
@@ -24,8 +22,8 @@
     class="toggle"
     class:pinned
     on:click={() => dispatch("toggle")}
-    title="{pinned ? 'Unpin' : 'Pin'} sidebar ({shortcut('B')})"
-    aria-label="Pin sidebar"
+    title="{pinned ? 'Collapse' : 'Expand'} sidebar ({shortcut('B')})"
+    aria-label="Expand sidebar"
     aria-pressed={pinned}
     style="--wails-draggable:no-drag"
   >
@@ -74,18 +72,19 @@
     </button>
   </div>
 
-  <span class="grow"></span>
-
-  {#if tallies}
-    <!-- Every number here is measured, so every number here is monospace. -->
-    <div class="measure">
-      <span><b>{tallies.checks}</b> checks</span>
-      <span class="sep">/</span>
-      <span><b class:high={tallies.high}>{tallies.high}</b> high</span>
-      <span class="sep">/</span>
-      <span><b class:medium={tallies.medium}>{tallies.medium}</b> medium</span>
-      <span class="sep">/</span>
-      <span><b>{tallies.low}</b> low</span>
+  {#if progress}
+    <div
+      class="scan"
+      role="progressbar"
+      aria-label="Scanning"
+      aria-valuenow={progress.done}
+      aria-valuemin={0}
+      aria-valuemax={progress.total}
+    >
+      <span class="scan-text">Checking {Math.min(progress.done + 1, progress.total)} of {progress.total}</span>
+      <span class="track" class:waiting={progress.done === 0}>
+        <span style="width:{progress.total ? Math.max(8, Math.round((progress.done / progress.total) * 100)) : 8}%"></span>
+      </span>
     </div>
   {/if}
 </header>
@@ -102,8 +101,6 @@
        below them. */
     background: transparent;
   }
-
-  .grow { flex: 1; min-width: 0; }
 
   /* Back/forward sit with the sidebar toggle as one cluster of window
      controls, tucked in against it rather than spread across the bar. */
@@ -122,18 +119,21 @@
     color: var(--ink-faint);
   }
   .toggle:hover { color: var(--ink); background: var(--rule); }
-  /* Unpinned: the sidebar column is drawn as an empty slot, not a filled one. */
+  /* Collapsed: the sidebar column is drawn as an empty slot, not a filled one. */
   .toggle .fill { opacity: 0; }
   .toggle.pinned { color: var(--ink-soft); }
   .toggle.pinned .fill { opacity: 1; }
 
-  .measure {
-    display: flex; align-items: center; gap: 8px; min-width: 0;
-    font-family: var(--mono); font-size: 12px; color: var(--ink-soft);
-    white-space: nowrap; overflow: hidden;
+  .scan {
+    margin-left: auto; display: flex; align-items: center; gap: 10px;
+    animation: rise 0.2s ease both;
   }
-  .measure b { color: var(--ink); font-weight: 700; }
-  .measure b.high { color: var(--danger); }
-  .measure b.medium { color: var(--copy); }
-  .sep { color: var(--ink-faint); }
+  .scan-text { font-size: 12px; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .track { width: 96px; height: 4px; border-radius: 99px; background: var(--rule); overflow: hidden; }
+  .track span { display: block; height: 100%; border-radius: 99px; background: var(--ink); transition: width 0.3s ease; }
+  /* Before the first check lands (the admin batch can take a few seconds),
+     the start of the bar breathes so it never looks stuck. */
+  .track.waiting span { animation: breathe 1.2s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
 </style>

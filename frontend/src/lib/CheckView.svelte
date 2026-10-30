@@ -41,7 +41,7 @@
         </button>
       {/if}
       <button class="go" disabled={scanning} on:click={() => dispatch("scan", { password: false })}>
-        {busy ? "Scanning…" : "Scan this check"}
+        <span class="swap"><span aria-hidden={!(busy)}>Scanning…</span><span aria-hidden={busy}>Scan this check</span></span>
       </button>
     </div>
   </header>
@@ -69,8 +69,8 @@
 </div>
 
 <style>
-  .check { padding: 10px 18px 24px; max-width: 1100px; display: flex; flex-direction: column; gap: 10px; }
-  .head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 6px 2px 2px; }
+  .check { padding: 8px var(--gutter) 24px; max-width: 1180px; margin: 0 auto; width: 100%; min-height: 100%; display: flex; flex-direction: column; gap: 10px; }
+  .head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 0 0 2px; }
   .glyph {
     flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px;
     background: var(--card-sunken); color: var(--ink);

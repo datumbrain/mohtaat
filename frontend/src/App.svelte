@@ -17,7 +17,7 @@
   import Overview from "./lib/Overview.svelte";
   import Setup from "./lib/Setup.svelte";
   import TopBar from "./lib/TopBar.svelte";
-  import { visible, type CheckState, type HelperStatus, type SectionInfo } from "./lib/audit";
+  import type { CheckState, HelperStatus, SectionInfo } from "./lib/audit";
 
   // The overview of every check, or one check's own page (id is the check's
   // id there).
@@ -27,28 +27,15 @@
   let view: View = "overview";
   let viewingId: string | null = null;
 
-  // Pinned/unpinned for the check list lives here: both the top-bar toggle
-  // and ⌘B drive it, and it has to survive a relaunch. Pinned, the list is
-  // docked and takes its own column. Unpinned, it is hidden until the pointer
-  // touches the window's left edge, then floats over the content (a peek)
-  // and goes away again when the pointer leaves.
+  // Expanded or collapsed (icons only) for the check list lives here: both
+  // the top-bar toggle and ⌘B drive it, and it has to survive a relaunch.
   const SIDEBAR_KEY = "mohtaat:sidebarOpen";
-  let sidebarPinned = true;
-  let peeking = false;
-  let peekTimer: ReturnType<typeof setTimeout>;
-
-  function peek(on: boolean) {
-    clearTimeout(peekTimer);
-    if (on) peeking = true;
-    else peekTimer = setTimeout(() => (peeking = false), 200);
-  }
+  let sidebarExpanded = true;
 
   function toggleSidebar() {
-    sidebarPinned = !sidebarPinned;
-    clearTimeout(peekTimer);
-    peeking = false;
+    sidebarExpanded = !sidebarExpanded;
     try {
-      localStorage.setItem(SIDEBAR_KEY, sidebarPinned ? "1" : "0");
+      localStorage.setItem(SIDEBAR_KEY, sidebarExpanded ? "1" : "0");
     } catch {
       // Nothing to persist to; the toggle still works for this session.
     }
@@ -112,11 +99,6 @@
   $: done = scanning ? scanning.planned.length - scanning.pending.size : 0;
   $: total = scanning?.planned.length ?? 0;
 
-  const tally = (sev: string, ig: Set<string>) =>
-    Object.values(states).reduce((n, st) => n + visible(st.section, ig).filter((f) => f.severity === sev).length, 0);
-  $: tallies = Object.keys(states).length
-    ? { checks: Object.keys(states).length, high: tally("high", ignored), medium: tally("medium", ignored), low: tally("low", ignored) }
-    : null;
   $: checkInfo = view === "check" ? sections.find((s) => s.id === viewingId) ?? null : null;
 
   let toast = "";
@@ -187,7 +169,7 @@
 
   onMount(() => {
     try {
-      sidebarPinned = localStorage.getItem(SIDEBAR_KEY) !== "0";
+      sidebarExpanded = localStorage.getItem(SIDEBAR_KEY) !== "0";
     } catch {
       // Storage-disabled hosts throw on access; defaulting to open is fine.
     }
@@ -246,39 +228,17 @@
 
 <div class="window">
 <TopBar
-  pinned={sidebarPinned}
+  pinned={sidebarExpanded}
   {canBack}
   {canForward}
-  {tallies}
+  progress={scanning ? { done, total } : null}
   on:toggle={toggleSidebar}
   on:back={goBack}
   on:forward={goForward}
 />
-{#if scanning}
-  <!-- Progress is a thin line under the top bar, not a screen of its own. -->
-  <div
-    class="progress"
-    class:waiting={done === 0}
-    role="progressbar"
-    aria-label="Scanning"
-    aria-valuenow={done}
-    aria-valuemin={0}
-    aria-valuemax={total}
-    title="Scanning {done}/{total}"
-  >
-    <span style="width:{total ? Math.max(4, Math.round((done / total) * 100)) : 4}%"></span>
-  </div>
-{/if}
 <div class="app-layout">
-<div class="side-slot" class:pinned={sidebarPinned}>
-{#if !sidebarPinned && !peeking}
-  <div class="edge" on:mouseenter={() => peek(true)} role="presentation"></div>
-{/if}
 <CheckList
-  open={sidebarPinned || peeking}
-  floating={!sidebarPinned}
-  on:pointerenter={() => !sidebarPinned && peek(true)}
-  on:pointerleave={() => !sidebarPinned && peek(false)}
+  expanded={sidebarExpanded}
   {sections}
   {states}
   {ignored}
@@ -293,7 +253,6 @@
   on:setup={(e) => (setupStep = e.detail)}
   on:about={() => ShowAbout()}
 />
-</div>
 <div class="shell">
   <main bind:this={main}>
     {#if view === "check" && checkInfo}
@@ -339,15 +298,6 @@
      reserves the bar's height itself. */
   .window { position: relative; height: 100%; }
   .app-layout { display: flex; height: 100%; }
-  /* The docked column. Unpinned it has no width, so the content fills the
-     window and the list floats over it from inside this zero-width slot. */
-  .side-slot { position: relative; flex: none; height: 100%; width: 0; z-index: 4; }
-  .side-slot.pinned { width: auto; }
-  /* A strip down the left edge that wakes the peek; below the top bar so the
-     window controls stay clickable. */
-  .edge {
-    position: absolute; left: 0; top: var(--topbar-h); bottom: 0; width: 8px; z-index: 1;
-  }
   .shell {
     display: flex; flex-direction: column; flex: 1; min-width: 0;
     height: 100%; padding-top: var(--topbar-h);
@@ -355,15 +305,6 @@
 
   main { flex: 1; overflow-y: auto; }
 
-  .progress {
-    position: absolute; top: var(--topbar-h); left: 0; right: 0; z-index: 6; height: 2px;
-    pointer-events: none;
-  }
-  .progress span { display: block; height: 100%; background: var(--ink); transition: width 0.3s ease; }
-  /* Before the first check lands (the admin batch can take a few seconds),
-     a short segment breathes so the line never looks stuck. */
-  .progress.waiting span { animation: breathe 1.2s ease-in-out infinite; }
-  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
   .toast {
     position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%); z-index: 70;

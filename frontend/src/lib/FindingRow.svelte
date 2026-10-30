@@ -3,7 +3,7 @@
   import type { Finding } from "./audit";
 
   export let finding: Finding;
-  // Not seen in the previous audit: the thing that changed.
+  // Not flagged the last time this check ran: the thing that changed.
   export let fresh = false;
   export let reviewed = false;
 
@@ -12,151 +12,200 @@
   // Detail lines from the checks: "! warning", "~ hint", "Label: value",
   // "Heading:" followed by "- item" chips, and anything else as plain output.
   type Line =
-    | { kind: "warn" | "hint" | "plain" | "heading"; text: string }
+    | { kind: "warn" | "hint" | "plain"; text: string }
     | { kind: "kv"; k: string; v: string }
-    | { kind: "chips"; items: string[] }
-    | { kind: "kvchips"; k: string; items: string[] };
+    | { kind: "list"; k: string; items: string[] };
 
   function parse(detail: string): Line[] {
     const out: Line[] = [];
-    let chips: string[] = [];
+    let heading = "";
+    let items: string[] = [];
     const flush = () => {
-      if (chips.length) {
-        // "Listening on:" plus its chips reads as one labelled row, not two.
-        const prev = out[out.length - 1];
-        if (prev?.kind === "heading") out[out.length - 1] = { kind: "kvchips", k: prev.text, items: chips };
-        else out.push({ kind: "chips", items: chips });
-      }
-      chips = [];
+      if (items.length) out.push({ kind: "list", k: heading, items });
+      else if (heading) out.push({ kind: "plain", text: heading });
+      heading = "";
+      items = [];
     };
     for (const raw of (detail || "").split("\n")) {
       const l = raw.trimEnd();
       if (!l) continue;
-      if (l.startsWith("- ")) { chips.push(l.slice(2)); continue; }
+      if (l.startsWith("- ")) { items.push(l.slice(2)); continue; }
+      // "Connections: 2 total" is a value, and the "- a->b" items after it
+      // belong to it, so it is a heading too.
+      const kv = l.match(/^([A-Za-z][A-Za-z ]{0,21}): (.+)$/);
       flush();
       if (l.startsWith("! ")) out.push({ kind: "warn", text: l.slice(2) });
       else if (l.startsWith("~ ")) out.push({ kind: "hint", text: l.slice(2) });
-      else if (/^[^:]{1,22}:$/.test(l)) out.push({ kind: "heading", text: l.slice(0, -1) });
-      else {
-        const m = l.match(/^([A-Za-z][A-Za-z ]{0,21}): (.+)$/);
-        out.push(m ? { kind: "kv", k: m[1], v: m[2] } : { kind: "plain", text: l });
-      }
+      else if (/^[^:]{1,22}:$/.test(l)) heading = l.slice(0, -1);
+      else if (kv) { out.push({ kind: "kv", k: kv[1], v: kv[2] }); heading = kv[1]; }
+      else out.push({ kind: "plain", text: l });
     }
     flush();
-    return out;
+    // A "Label: value" followed by its own list reads as one entry.
+    return out.filter((l, i) => !(l.kind === "kv" && out[i + 1]?.kind === "list" && (out[i + 1] as { k: string }).k === l.k));
   }
 
   $: lines = parse(finding.detail);
+  $: warns = lines.filter((l) => l.kind === "warn").map((l) => (l as { text: string }).text);
+  $: hints = lines.filter((l) => l.kind === "hint").map((l) => (l as { text: string }).text);
+  $: facts = lines.filter((l) => l.kind === "kv" || l.kind === "list" || l.kind === "plain");
 
-  // Process findings are titled "name (pid 123, user)"; pull that apart so
-  // the name reads as a process and the pid and owner as its details.
-  $: proc = finding.title.match(/^(.+?) \(pid (\d+), ([^)]*)\)$/);
+  // Process findings are titled "name (pid 123, user)"; the name is what a
+  // person recognises, the pid and owner are fine print.
+  $: proc = finding.title.match(/^(.+?) \(pid (\d+)(?:, ([^)]*))?\)$/);
+  $: name = proc ? proc[1] : finding.title;
+
+  const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+  // One quiet line of the facts that matter most, in words, so the row reads
+  // without opening it.
+  $: summary = (() => {
+    const bits: string[] = [];
+    const ports = lines.find((l) => l.kind === "list" && l.k === "Listening on") as { items: string[] } | undefined;
+    if (ports) bits.push(`listening on ${plural(ports.items.length, "port")}`);
+    const conns = finding.detail?.match(/Connections: (\d+) total, (\d+) to the internet/);
+    if (conns) bits.push(`${plural(+conns[1], "connection")}, ${+conns[2] ? `${conns[2]} to the internet` : "none to the internet"}`);
+    if (!bits.length) {
+      // Otherwise the first value says what this is: a shell line, a command,
+      // a profile name.
+      const kv = lines.find((l) => l.kind === "kv" && !/^(Path|Executable|Program)$/.test(l.k)) as { k: string; v: string } | undefined;
+      if (kv) bits.push(kv.v);
+    }
+    if (proc) bits.push(proc[3] ? `pid ${proc[2]}, ${proc[3]}` : `pid ${proc[2]}`);
+    return bits.join(" · ");
+  })();
+
+  const sevLabel: Record<string, string> = { high: "High", medium: "Medium", low: "Low", info: "Info" };
+
+  let open = false;
 </script>
 
-<li class="finding" class:reviewed>
-  <div class="row">
-    <span class="tag {finding.severity}">{finding.severity}</span>
-    {#if proc}
-      <span class="kind" title="Process name">process</span>
-      <span class="proc">{proc[1]}</span>
-      <span class="pid">pid {proc[2]} · {proc[3]}</span>
-    {:else}
-      <span class="title">{finding.title}</span>
-    {/if}
-    {#if fresh}<span class="new" title="Not in the previous audit">new</span>{/if}
-    <span class="grow"></span>
-    <span class="acts">
-      {#if finding.path}
-        <button class="act" on:click={() => finding.path && dispatch("reveal", finding.path)}>Show in Finder</button>
+<li class="finding" class:reviewed class:open>
+  <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
+  <div class="main" on:click={() => (open = !open)}>
+    <span class="dot {finding.severity}" aria-hidden="true"></span>
+    <div class="body">
+      <div class="top">
+        <span class="name">{name}</span>
+        {#if fresh}<span class="new" title="Not flagged the last time this check ran">New</span>{/if}
+        {#if reviewed}<span class="seen">Reviewed</span>{/if}
+      </div>
+      {#if warns.length}
+        <p class="why {finding.severity}">{warns.join(". ")}.</p>
+      {:else if hints.length}
+        <p class="why soft">{hints[0]}</p>
       {/if}
-      {#if finding.severity !== "info" || reviewed}
-        <button class="act" on:click={() => dispatch("review", { id: finding.id, on: !reviewed })}>
-          {reviewed ? "Stop ignoring" : "Mark as reviewed"}
-        </button>
-      {/if}
-    </span>
+      {#if summary}<p class="summary">{summary}</p>{/if}
+    </div>
+    <div class="side">
+      <span class="sev {finding.severity}">{sevLabel[finding.severity] ?? finding.severity}</span>
+      <svg class="chev" class:up={open} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </div>
   </div>
-  {#if lines.length}
-    <div class="detail">
-      {#each lines as l}
-        {#if l.kind === "warn"}
-          <div class="warn {finding.severity}">{l.text}</div>
-        {:else if l.kind === "hint"}
-          <div class="hint">{l.text}</div>
-        {:else if l.kind === "heading"}
-          <div class="kv"><span class="k">{l.text}</span></div>
-        {:else if l.kind === "kv"}
-          <div class="kv"><span class="k">{l.k}</span><span class="v">{l.v}</span></div>
-        {:else if l.kind === "kvchips"}
-          <div class="kv"><span class="k">{l.k}</span><div class="chips">{#each l.items as c}<code>{c}</code>{/each}</div></div>
-        {:else if l.kind === "chips"}
-          <div class="chips">{#each l.items as c}<code>{c}</code>{/each}</div>
-        {:else}
-          <div class="plain">{l.text}</div>
+
+  {#if open}
+    <div class="more">
+      {#if facts.length}
+        <dl class="facts">
+          {#each facts as l}
+            {#if l.kind === "kv"}
+              <dt>{l.k}</dt><dd><code>{l.v}</code></dd>
+            {:else if l.kind === "list"}
+              <dt>{l.k || "Items"}</dt>
+              <dd class="items">{#each l.items as it}<code>{it}</code>{/each}</dd>
+            {:else if l.kind === "plain"}
+              <dt></dt><dd><code>{l.text}</code></dd>
+            {/if}
+          {/each}
+        </dl>
+      {/if}
+      {#each warns.length ? hints : hints.slice(1) as h}<p class="hint">{h}</p>{/each}
+      <div class="acts">
+        {#if finding.severity !== "info" || reviewed}
+          <button class="btn" on:click={() => dispatch("review", { id: finding.id, on: !reviewed })}>
+            <span class="swap"><span aria-hidden={!(reviewed)}>Stop ignoring</span><span aria-hidden={reviewed}>I know this one</span></span>
+          </button>
         {/if}
-      {/each}
+        {#if finding.path}
+          <button class="btn quiet" on:click={() => finding.path && dispatch("reveal", finding.path)}>Show in Finder</button>
+        {/if}
+      </div>
     </div>
   {/if}
 </li>
 
 <style>
-  .finding { padding: 6px 12px 7px; border-top: 1px solid var(--rule); user-select: text; }
+  .finding { border-top: 1px solid var(--rule); user-select: text; }
   .finding:first-child { border-top: none; }
-  .finding.reviewed { opacity: 0.5; }
+  .finding.reviewed .main { opacity: 0.55; }
 
-  .row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .title { font-size: 13.5px; font-weight: 500; min-width: 0; word-break: break-word; }
-  .grow { flex: 1; }
-
-  /* A process name: monospace on a wash, with a small label, so it reads as
-     a thing running on the Mac rather than a sentence. */
-  .kind {
-    flex: none; font-family: var(--mono); font-size: 9.5px; text-transform: uppercase;
-    letter-spacing: 0.06em; color: var(--ink-faint);
+  .main {
+    display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px;
+    cursor: pointer; user-select: none; transition: background 0.12s;
   }
-  .proc {
-    font-family: var(--mono); font-size: 12.5px; font-weight: 700; min-width: 0; word-break: break-word;
-    padding: 1px 7px; border-radius: 4px; background: var(--card-sunken); color: var(--ink);
-  }
-  .pid { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); white-space: nowrap; }
+  .main:hover { background: color-mix(in srgb, var(--card-sunken) 55%, transparent); }
+  .finding.open .main { background: color-mix(in srgb, var(--card-sunken) 55%, transparent); }
 
-  .tag {
-    flex: none; min-width: 44px; font-family: var(--mono); font-size: 10px; text-transform: uppercase;
-    letter-spacing: 0.03em; padding: 2px 6px; border-radius: 4px;
-    white-space: nowrap; text-align: center;
-  }
-  .tag.high { color: var(--danger); background: var(--danger-bg); }
-  .tag.medium { color: var(--copy); background: var(--copy-bg); }
-  .tag.low { color: var(--link); background: var(--link-bg); }
-  .tag.info { color: var(--ink-faint); background: var(--card-sunken); }
+  /* Severity is a dot and a word, not a coloured box. */
+  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: var(--rule-strong); }
+  .dot.high { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg); }
+  .dot.medium { background: var(--copy); box-shadow: 0 0 0 3px var(--copy-bg); }
+  .dot.low { background: var(--link); }
 
-  /* Not a severity, so no hue: an ink outline. */
+  .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .name { font-size: 14.5px; font-weight: 600; color: var(--ink); min-width: 0; word-break: break-word; }
+
+  .why { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+  .why.high { color: var(--danger); }
+  .why.medium { color: var(--copy); }
+  .why.soft { color: var(--ink-soft); }
+  .summary {
+    margin: 1px 0 0; font-size: 12.5px; color: var(--ink-faint);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
   .new {
-    flex: none; font-family: var(--mono); font-size: 9.5px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.06em; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--ink); color: var(--ink);
+    flex: none; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px;
+    color: var(--paper); background: var(--ink);
   }
+  .seen { flex: none; font-size: 11px; color: var(--ink-faint); }
 
-  .acts { flex: none; display: flex; gap: 14px; user-select: none; }
-  .act { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
-  .act:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+  .side { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+  .sev { font-size: 12px; font-weight: 500; color: var(--ink-faint); }
+  .sev.high { color: var(--danger); }
+  .sev.medium { color: var(--copy); }
+  .chev { color: var(--ink-faint); transition: transform 0.15s; }
+  .chev.up { transform: rotate(180deg); }
 
-  /* Indented to the title, past the severity tag. */
-  .detail { margin: 3px 0 0 54px; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
-  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: baseline; }
-  .k { color: var(--ink-faint); font-size: 12px; }
-  .v { font-family: var(--mono); font-size: 11.5px; color: var(--ink); word-break: break-all; }
-  .warn { font-weight: 600; color: var(--copy); }
-  .warn.high { color: var(--danger); }
-  .warn.low, .warn.info { color: var(--ink); }
-  .hint { color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
-  .plain { color: var(--ink-soft); font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
-  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
-  .chips code {
-    font-family: var(--mono); font-size: 11px; padding: 0 6px; border-radius: 4px;
-    color: var(--ink-soft); background: var(--card-sunken); word-break: break-all;
+  .more {
+    padding: 2px 16px 14px 37px; display: flex; flex-direction: column; gap: 10px;
+    background: color-mix(in srgb, var(--card-sunken) 55%, transparent);
+    animation: rise 0.18s ease both;
   }
+  .facts { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; align-items: baseline; }
+  dt { font-size: 12px; color: var(--ink-faint); }
+  dd { margin: 0; min-width: 0; }
+  dd code {
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink); word-break: break-all;
+  }
+  .items { display: flex; flex-wrap: wrap; gap: 5px; }
+  .items code { padding: 1px 7px; border-radius: 5px; background: var(--card); border: 1px solid var(--rule); color: var(--ink-soft); }
+  .hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); max-width: 70ch; }
+
+  .acts { display: flex; gap: 8px; user-select: none; }
+  .btn {
+    padding: 4px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500;
+    background: var(--ink); color: var(--paper);
+  }
+  .btn:hover { opacity: 0.88; }
+  .btn.quiet { background: transparent; color: var(--ink-soft); border: 1px solid var(--rule-strong); }
+  .btn.quiet:hover { color: var(--ink); border-color: var(--ink-faint); opacity: 1; }
 
   @media (max-width: 760px) {
-    .detail { margin-left: 0; }
+    .more { padding-left: 16px; }
+    .facts { grid-template-columns: 1fr; gap: 2px; }
   }
 </style>

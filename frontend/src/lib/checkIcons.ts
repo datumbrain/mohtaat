@@ -23,3 +23,23 @@ export const CHECK_ICONS: Record<string, string[]> = {
 export const HOME_ICON = ["m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 22V12h6v10"];
 
 export const iconFor = (id: string): string[] => CHECK_ICONS[id] ?? [ring];
+
+// Short names for the check list, where the full titles would be cut off.
+// The full title stays in the row's tooltip and on the check's own page.
+export const SHORT_TITLES: Record<string, string> = {
+  settings: "Security",
+  network: "Network",
+  unsigned: "Unsigned apps",
+  locations: "Odd locations",
+  launch: "Launch agents",
+  btm: "Login items",
+  cron: "Cron jobs",
+  profiles: "Profiles",
+  extensions: "Extensions",
+  netconfig: "Proxy & DNS",
+  ssh: "SSH keys",
+  shell: "Shell files",
+  privacy: "Privacy",
+};
+
+export const shortTitle = (id: string, title: string): string => SHORT_TITLES[id] ?? title;
