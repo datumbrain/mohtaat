@@ -102,18 +102,26 @@
         <p class="kicker">Step 1 of 3</p>
         <h2>Admin helper <span class="st" class:on={helper === "enabled"}>{helperText[helper]}</span></h2>
         <p class="lead">
-          A small helper that runs a fixed set of read-only commands as administrator, so admin checks
-          never ask for your password. You approve it once in System Settings.
+          A small helper that runs the checks as administrator, so they never ask for your password, and
+          keeps watching in the background. You approve it once in System Settings.
         </p>
         <div class="perm">
           <b>What it unlocks</b>
           <p>Every user's network connections, login and background items, configuration profiles, root cron jobs and system privacy grants.</p>
         </div>
         <div class="perm">
-          <b>What it can do</b>
+          <b>What it does in the background</b>
           <p>
-            One thing: run the same six read-only commands the password prompt runs today. It takes no input
-            from the app and answers only Mohtaat, signed by Datum Brain, run by an administrator.
+            Looks at network connections and running programs every minute, and at everything else every
+            five, even while Mohtaat is closed. When something new and high-risk shows up, you get a
+            notification. Opening the app shows what changed.
+          </p>
+        </div>
+        <div class="perm">
+          <b>What it can't do</b>
+          <p>
+            Change anything. It only reads, keeps its results on this Mac, and answers only Mohtaat, signed by
+            Datum Brain, run by an administrator.
           </p>
         </div>
         {#if helper === "enabled"}

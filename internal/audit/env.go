@@ -29,10 +29,16 @@ func execRunner(ctx context.Context, name string, args ...string) (string, error
 
 // Env carries shared state for a scan.
 type Env struct {
-	Home  string
+	Home string
+	// User is the account being scanned for when the scan runs as root (the
+	// background monitor); empty when it runs as that user.
+	User  string
 	Admin bool              // user granted admin rights for this scan
 	Priv  map[string]string // outputs of the privileged batch, by key
 	Run   Runner
+	// Signs, when set, keeps signatures across scans: the monitor scans every
+	// minute and most binaries never change.
+	Signs *SignCache
 
 	mu    sync.Mutex
 	signs map[string]SignInfo
@@ -43,6 +49,45 @@ type Env struct {
 // NewEnv builds an Env using the real command runner.
 func NewEnv(home string) *Env {
 	return &Env{Home: home, Run: execRunner, Priv: map[string]string{}, signs: map[string]SignInfo{}}
+}
+
+// SignCache remembers signatures across scans, each tied to the file's size
+// and modification time so a replaced binary is checked again.
+type SignCache struct {
+	mu sync.Mutex
+	m  map[string]cachedSign
+}
+
+type cachedSign struct {
+	size int64
+	mod  time.Time
+	info SignInfo
+}
+
+func NewSignCache() *SignCache { return &SignCache{m: map[string]cachedSign{}} }
+
+func (c *SignCache) get(path string) (SignInfo, bool) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return SignInfo{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.m[path]
+	if !ok || v.size != st.Size() || !v.mod.Equal(st.ModTime()) {
+		return SignInfo{}, false
+	}
+	return v.info, true
+}
+
+func (c *SignCache) put(path string, info SignInfo) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m[path] = cachedSign{size: st.Size(), mod: st.ModTime(), info: info}
 }
 
 // Proc is a running process.
@@ -97,6 +142,14 @@ func (e *Env) Sign(ctx context.Context, path string) SignInfo {
 		return s
 	}
 	e.mu.Unlock()
+	if e.Signs != nil {
+		if s, ok := e.Signs.get(path); ok {
+			e.mu.Lock()
+			e.signs[path] = s
+			e.mu.Unlock()
+			return s
+		}
+	}
 
 	var s SignInfo
 	vout, err := e.Run(ctx, "codesign", "-v", path)
@@ -130,6 +183,9 @@ func (e *Env) Sign(ctx context.Context, path string) SignInfo {
 	e.mu.Lock()
 	e.signs[path] = s
 	e.mu.Unlock()
+	if e.Signs != nil && !s.Unknown {
+		e.Signs.put(path, s)
+	}
 	return s
 }
 

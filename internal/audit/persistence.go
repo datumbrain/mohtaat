@@ -223,7 +223,14 @@ var cronCheck = Check{
 				})
 			}
 		}
-		user, _ := e.Run(ctx, "crontab", "-l")
+		// Run as root (the monitor), plain "crontab -l" would list root's
+		// table twice; name the user it scans for instead.
+		var user string
+		if e.User != "" {
+			user, _ = e.Run(ctx, "crontab", "-u", e.User, "-l")
+		} else {
+			user, _ = e.Run(ctx, "crontab", "-l")
+		}
 		add("User", user)
 		s.Raw = "# user\n" + user
 		if root, ok := e.Priv["crontab"]; ok {

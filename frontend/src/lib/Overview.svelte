@@ -8,6 +8,8 @@
   export let ignored: Set<string>;
   export let helper: HelperStatus = "unavailable";
   export let scanning = false;
+  // The background monitor is keeping these results current.
+  export let monitoring = false;
 
   const dispatch = createEventDispatcher<{
     scan: void;
@@ -104,7 +106,7 @@
         <div class="text">
           <h1 class:high={worstSev === "high"} class:medium={worstSev === "medium"}>{headline}</h1>
           <p class="sub">{intro}</p>
-          <p class="when">{latest ? `Scanned ${relTime(latest, now)}` : "\u00a0"}</p>
+          <p class="when">{#if monitoring}<span class="live" aria-hidden="true"></span>Watching in the background{latest ? ` · last checked ${relTime(latest, now)}` : ""}{:else}{latest ? `Scanned ${relTime(latest, now)}` : "\u00a0"}{/if}</p>
         </div>
         <div class="acts">
           <button class="ghost" disabled={scanning} on:click={() => dispatch("scan")}><span class="swap"><span aria-hidden={!(scanning)}>Scanning…</span><span aria-hidden={scanning}>Scan all</span></span></button>
@@ -185,7 +187,9 @@
   h1.medium { color: var(--copy); }
   .sub { margin: 0; color: var(--ink-soft); max-width: 60ch; }
   .acts { flex: none; display: flex; align-items: center; gap: 8px; }
-  .when { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); }
+  .when { margin: 2px 0 0; font-size: 12px; color: var(--ink-faint); display: flex; align-items: center; gap: 6px; }
+  .live { width: 6px; height: 6px; border-radius: 50%; background: var(--keep); animation: live 2.4s ease-in-out infinite; }
+  @keyframes live { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
   .explain {
     display: grid; grid-template-columns: 1fr 1fr; gap: 12px;

@@ -14,6 +14,7 @@ import (
 
 	"mohtaat/internal/audit"
 	"mohtaat/internal/helper"
+	"mohtaat/internal/store"
 )
 
 // version is the GitHub release tag (vMAJOR.MINOR.PATCH.YYMMDD), stamped at
@@ -24,15 +25,22 @@ var version = "dev"
 type App struct {
 	ctx    context.Context
 	st     *state
-	checks *checkStore
+	checks *store.Store
 
 	mu       sync.Mutex
 	scanning bool
+	// monitoring is whether the app is following the background monitor
+	// (follow.go); monitorScan whether the scan running is the monitor's.
+	monitoring  bool
+	monitorScan bool
 }
 
 func NewApp() *App { return &App{st: openState(), checks: openChecks()} }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	go a.follow(ctx)
+}
 
 // SectionInfo lists the checks so the UI can draw its check list before results arrive.
 type SectionInfo struct {
@@ -58,6 +66,7 @@ type Current struct {
 	Helper         string                `json:"helper"`
 	FullDiskAccess bool                  `json:"fullDiskAccess"`
 	Scanning       bool                  `json:"scanning"`
+	Monitoring     bool                  `json:"monitoring"`
 	Ignored        []string              `json:"ignored"`
 	Host           string                `json:"host"`
 	OS             string                `json:"os"`
@@ -68,13 +77,14 @@ type Current struct {
 func (a *App) Current() Current {
 	host, _ := os.Hostname()
 	a.mu.Lock()
-	scanning := a.scanning
+	scanning, monitoring := a.scanning, a.monitoring
 	a.mu.Unlock()
 	return Current{
-		Checks:         a.checks.snapshot(),
+		Checks:         a.checks.Snapshot(),
 		Helper:         helperStatus(),
 		FullDiskAccess: a.HasFullDiskAccess(),
 		Scanning:       scanning,
+		Monitoring:     monitoring,
 		Ignored:        a.st.ignored(),
 		Host:           host,
 		OS:             macVersion(),
@@ -102,9 +112,10 @@ func macVersion() string {
 }
 
 // StartScan runs the listed checks (all of them when none are listed) in the
-// background. Admin checks go through the helper when it is approved. Without
-// it they are skipped or partial, unless password is set, in which case macOS
-// asks for an administrator password for this one scan.
+// background. With the helper approved, the background monitor runs them as
+// root and its results arrive through follow.go. Without it admin checks are
+// skipped or partial, unless password is set, in which case macOS asks for
+// an administrator password for this one scan.
 //
 // Progress arrives as events: "scan:begin", "scan:check" (one per finished
 // check, carrying its new state), "scan:warning", "scan:done".
@@ -119,8 +130,23 @@ func (a *App) StartScan(checks []string, password bool) error {
 		return errors.New("a scan is already running")
 	}
 	a.scanning = true
+	monitoring := a.monitoring
+	a.monitorScan = monitoring
 	a.mu.Unlock()
 
+	if monitoring {
+		ids := make([]string, len(picked))
+		for i, c := range picked {
+			ids[i] = c.ID
+		}
+		if err := helper.Scan(context.Background(), helper.SocketPath, ids); err != nil {
+			a.mu.Lock()
+			a.scanning, a.monitorScan = false, false
+			a.mu.Unlock()
+			return err
+		}
+		return nil
+	}
 	go a.runScan(picked, password)
 	return nil
 }
@@ -174,7 +200,7 @@ func (a *App) runScan(checks []audit.Check, password bool) {
 	runtime.EventsEmit(a.ctx, "scan:begin", ScanEvent{Checks: ids, Admin: env.Admin})
 
 	audit.Scan(ctx, env, checks, func(s audit.Section) {
-		st, err := a.checks.record(s, env.Admin, time.Now())
+		st, _, _, err := a.checks.Record(s, env.Admin, time.Now())
 		if err != nil {
 			runtime.EventsEmit(a.ctx, "scan:warning", ScanEvent{Message: "Could not save " + s.Title + ": " + err.Error()})
 		}
@@ -188,7 +214,7 @@ func (a *App) Unignore(id string) { a.st.setIgnored(id, false) }
 // ExportReport asks where to save, then writes a Markdown report of the
 // current state of every check.
 func (a *App) ExportReport() (string, error) {
-	cur := a.checks.snapshot()
+	cur := a.checks.Snapshot()
 	if len(cur) == 0 {
 		return "", errors.New("nothing has been scanned yet")
 	}

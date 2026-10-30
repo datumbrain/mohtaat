@@ -1,0 +1,225 @@
+// Package monitor is the background half of the helper daemon: it reruns
+// the checks on a schedule for the user at the console, keeps their current
+// state on disk, streams every result to the app, and notifies about high
+// findings that were not there before. It changes nothing on the system.
+package monitor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"mohtaat/internal/audit"
+	"mohtaat/internal/helper"
+	"mohtaat/internal/store"
+)
+
+// Tiers: what changes from minute to minute (connections, processes) is
+// polled often; what changes when software is installed is polled less.
+// Polling misses processes that start and exit between two looks; Endpoint
+// Security, a later phase, closes that gap.
+var (
+	FastChecks = []string{"network", "unsigned", "locations"}
+	FastEvery  = time.Minute
+	SlowEvery  = 5 * time.Minute
+)
+
+// User is the account being watched.
+type User struct {
+	UID  uint32
+	Name string
+	Home string
+}
+
+// Monitor runs the checks for whoever is at the console.
+type Monitor struct {
+	// Dir holds one state file per watched user, named by uid.
+	Dir string
+	// Console reports who is logged in at the screen; ok is false at the
+	// login window, when there is nobody to watch.
+	Console func() (User, bool)
+	// Collect runs the privileged batch for a home folder, narrowed to keys.
+	Collect func(ctx context.Context, home string, keys ...string) (map[string]string, error)
+	// Notify tells the user about something worth interrupting them for.
+	Notify func(u User, title, body string)
+	// RunChecks runs checks; audit.Scan unless a test swaps it.
+	RunChecks func(ctx context.Context, e *audit.Env, checks []audit.Check, onSection func(audit.Section)) []audit.Section
+	Log       func(format string, args ...any)
+
+	signs *audit.SignCache
+	once  sync.Once
+
+	mu     sync.Mutex
+	stores map[uint32]*store.Store
+	subs   map[chan helper.Event]uint32
+
+	// One scan at a time; a request that arrives during a poll waits for it.
+	scanMu sync.Mutex
+}
+
+func (m *Monitor) logf(format string, args ...any) {
+	if m.Log != nil {
+		m.Log(format, args...)
+	}
+}
+
+func (m *Monitor) storeFor(uid uint32) *store.Store {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stores == nil {
+		m.stores = map[uint32]*store.Store{}
+	}
+	s, ok := m.stores[uid]
+	if !ok {
+		s = store.Open(filepath.Join(m.Dir, strconv.FormatUint(uint64(uid), 10)+".json"))
+		m.stores[uid] = s
+	}
+	return s
+}
+
+// Run polls until ctx ends: everything at once to start, then each tier on
+// its own schedule.
+func (m *Monitor) Run(ctx context.Context) {
+	m.poll(ctx, audit.All())
+	fast := time.NewTicker(FastEvery)
+	slow := time.NewTicker(SlowEvery)
+	defer fast.Stop()
+	defer slow.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-slow.C:
+			m.poll(ctx, audit.All())
+		case <-fast.C:
+			m.poll(ctx, audit.Pick(FastChecks))
+		}
+	}
+}
+
+func (m *Monitor) poll(ctx context.Context, checks []audit.Check) {
+	u, ok := m.Console()
+	if !ok {
+		return
+	}
+	m.run(ctx, u, checks, helper.ReasonPoll)
+}
+
+// run scans checks for u, records each result, streams it, and notifies
+// about new high findings.
+func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason string) {
+	m.once.Do(func() {
+		m.signs = audit.NewSignCache()
+		if m.RunChecks == nil {
+			m.RunChecks = audit.Scan
+		}
+	})
+	m.scanMu.Lock()
+	defer m.scanMu.Unlock()
+
+	ids := make([]string, len(checks))
+	for i, c := range checks {
+		ids[i] = c.ID
+	}
+	m.publish(helper.Event{Type: helper.EventBegin, Reason: reason, Checks: ids, UID: u.UID})
+	defer m.publish(helper.Event{Type: helper.EventDone, Reason: reason, UID: u.UID})
+
+	env := audit.NewEnv(u.Home)
+	env.User = u.Name
+	env.Signs = m.signs
+	if keys := audit.PrivKeysFor(checks); len(keys) > 0 {
+		// On failure the checks run as if without admin rights: they come
+		// back skipped or partial, and a skipped one keeps its last result.
+		if priv, err := m.Collect(ctx, u.Home, keys...); err != nil {
+			m.logf("privileged batch failed: %v", err)
+		} else {
+			env.UsePrivileged(priv)
+		}
+	} else {
+		// Root sees everything the checks look at without the batch.
+		env.Admin = true
+	}
+
+	st := m.storeFor(u.UID)
+	now := time.Now()
+	type alert struct{ check, title string }
+	var alerts []alert
+	m.RunChecks(ctx, env, checks, func(s audit.Section) {
+		next, old, had, err := st.Record(s, env.Admin, now)
+		if err != nil {
+			m.logf("saving %s: %v", s.ID, err)
+		}
+		m.publish(helper.Event{Type: helper.EventCheck, Reason: reason, State: &next, UID: u.UID})
+		// A first look is the baseline, not news.
+		if had {
+			for _, f := range store.NewlyHigh(old.Section, next.Section) {
+				alerts = append(alerts, alert{s.Title, f.Title})
+			}
+		}
+	})
+
+	// One notification per scan at most, however much turned up.
+	switch {
+	case m.Notify == nil || len(alerts) == 0:
+	case len(alerts) == 1:
+		m.Notify(u, "Mohtaat: "+alerts[0].check, alerts[0].title)
+	default:
+		m.Notify(u, "Mohtaat", fmt.Sprintf("%d new high-risk findings, starting with %s", len(alerts), alerts[0].title))
+	}
+}
+
+// State returns the peer's current state per check.
+func (m *Monitor) State(p helper.Peer) map[string]store.CheckState {
+	return m.storeFor(p.UID).Snapshot()
+}
+
+// Scan runs the given checks now for the peer, in the background; results
+// arrive on their subscription. Only the user at the console is watched, so
+// only they can ask.
+func (m *Monitor) Scan(p helper.Peer, ids []string) error {
+	u, ok := m.Console()
+	if !ok || u.UID != p.UID {
+		return errors.New("only the user at the screen can be scanned")
+	}
+	checks := audit.Pick(ids)
+	if len(checks) == 0 {
+		return fmt.Errorf("no known checks in %v", ids)
+	}
+	go m.run(context.Background(), u, checks, helper.ReasonRequest)
+	return nil
+}
+
+// Subscribe returns the peer's events until cancel is called. A subscriber
+// too slow to keep up loses events rather than holding up the scan.
+func (m *Monitor) Subscribe(p helper.Peer) (<-chan helper.Event, func()) {
+	ch := make(chan helper.Event, 64)
+	m.mu.Lock()
+	if m.subs == nil {
+		m.subs = map[chan helper.Event]uint32{}
+	}
+	m.subs[ch] = p.UID
+	m.mu.Unlock()
+	return ch, func() {
+		m.mu.Lock()
+		delete(m.subs, ch)
+		m.mu.Unlock()
+	}
+}
+
+func (m *Monitor) publish(ev helper.Event) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for ch, uid := range m.subs {
+		if uid != ev.UID {
+			continue
+		}
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+}

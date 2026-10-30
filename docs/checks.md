@@ -22,14 +22,24 @@ Every check is read-only and uses fixed commands. Severity is a hint, not a verd
 
 Five checks see more as administrator. One batch of six read-only commands (`lsof`, `sfltool dumpbtm`, `crontab -l`, `profiles list`, two `sqlite3` SELECTs) runs as root; everything else runs as you.
 
-- **Admin helper (recommended).** `mohtaatd`, shipped inside the app, is registered once with macOS (`SMAppService`) and approved in System Settings → Login Items. It runs that same fixed batch and nothing else, takes no input from the app, and answers only Mohtaat signed by the same team and run by an administrator. Scans then never ask for a password. Set it up from the setup guide or the check list; remove it the same way or in Login Items. Needs macOS 13 or later and the installed app (not `wails dev`).
+- **Admin helper (recommended).** `mohtaatd`, shipped inside the app, is registered once with macOS (`SMAppService`) and approved in System Settings → Login Items. It answers only Mohtaat signed by the same team and run by an administrator. Scans then never ask for a password. Set it up from the setup guide or the check list; remove it the same way or in Login Items. Needs macOS 13 or later and the installed app (not `wails dev`).
 - **Password, once.** Without the helper, admin checks show *needs admin* (or *partial*) instead of prompting. A check's page, or the banner on the overview, can run them once behind the normal macOS password dialog.
 
 Reading the privacy database may additionally need **Full Disk Access** for Mohtaat (and possibly for `mohtaatd`). The setup guide checks it live.
 
+## Background monitor
+
+With the helper approved, it also watches in the background, for the user at the screen, even while the app is closed:
+
+- Network connections, unsigned binaries and processes in odd places every minute; every other check every five minutes. It runs the same read-only checks as a manual scan, as root, and keeps only the privileged outputs those checks need.
+- Results are kept in `/Library/Application Support/Mohtaat/monitor/<uid>.json` (root-only) and copied into the app's `checks.json` when the app opens, then streamed to it live.
+- A high finding that was not there the scan before raises one notification (at most one per scan). The first scan is the baseline and notifies about nothing.
+- Signatures are cached by path, size and modification time, so `codesign` only runs again on binaries that changed.
+- Polling can miss a process that starts and exits within a minute. Endpoint Security, a later phase, closes that gap.
+
 ## Reviewing findings
 
-*Mark as reviewed* hides a finding you have checked (stored in `~/Library/Application Support/Mohtaat/state.json`, by finding ID, so it survives rescans). Each check keeps only its latest result in `checks.json`, plus the flagged IDs of the run before; findings that were not flagged last time get a **new** badge. *Export* writes the current state as a Markdown report.
+*I know this one* (marking a finding as reviewed) hides a finding you have checked (stored in `~/Library/Application Support/Mohtaat/state.json`, by finding ID, so it survives rescans). Each check keeps only its latest result in `checks.json`, plus what it flagged before its results last changed; findings that were not flagged then get a **new** badge (a rescan that finds the same things keeps the badge). *Export* writes the current state as a Markdown report.
 
 ## Limits
 

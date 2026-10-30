@@ -89,6 +89,10 @@
   let version = "";
   let helper: HelperStatus = "unavailable";
   let fda = false;
+  // Whether the background monitor is feeding results in (helper approved
+  // and connected). It keeps every check current, so there is no scan on
+  // launch while it runs.
+  let monitoring = false;
   // The setup guide's step while it is open, or null.
   let setupStep: number | null = null;
 
@@ -152,6 +156,7 @@
     states = (cur.checks ?? {}) as Record<string, CheckState>;
     helper = cur.helper as HelperStatus;
     fda = cur.fullDiskAccess;
+    monitoring = cur.monitoring;
     return cur;
   }
 
@@ -163,6 +168,14 @@
       // Failing to remember it only means the guide shows again next launch.
     }
     if (e.detail.scan) scan();
+  }
+
+  function waitFor(cond: () => boolean, ms: number): Promise<void> {
+    return new Promise((done) => {
+      const start = Date.now();
+      const tick = () => (cond() || Date.now() - start > ms ? done() : setTimeout(tick, 100));
+      tick();
+    });
   }
 
   type ScanEvent = { checks?: string[]; admin: boolean; message?: string; id?: string; state?: CheckState };
@@ -195,6 +208,10 @@
       scanning = null;
       refresh().catch(() => {});
     }));
+    offs.push(EventsOn("monitor:status", (on: boolean) => (monitoring = on)));
+    // The monitor's state was copied in on connecting: what it found while
+    // the app was closed.
+    offs.push(EventsOn("state:changed", () => refresh().catch(() => {})));
 
     (async () => {
       sections = (await Sections()) ?? [];
@@ -207,8 +224,11 @@
       } else if (!cur.onboarded) {
         setupStep = 0;
       } else {
-        // Opening the app shows what is stored and refreshes it.
-        scan();
+        // Opening the app shows what is stored and refreshes it, unless the
+        // background monitor is already doing that. The app connects to it
+        // in the background, so give that a moment first.
+        if (helper === "enabled") await waitFor(() => monitoring, 4000);
+        if (!monitoring) scan();
       }
     })();
 
@@ -274,6 +294,7 @@
         {states}
         {ignored}
         {helper}
+        {monitoring}
         scanning={!!scanning}
         on:scan={() => scan()}
         on:password={(e) => scan(e.detail, true)}

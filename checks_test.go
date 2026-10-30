@@ -25,47 +25,6 @@ func sec(id string, findings ...audit.Finding) audit.Section {
 	return audit.Section{ID: id, Title: id, Findings: findings}
 }
 
-func TestRecordKeepsPreviousFlagged(t *testing.T) {
-	tempData(t)
-	s := openChecks()
-	now := time.Now()
-
-	first, err := s.record(sec("a", audit.Finding{ID: "x", Severity: audit.High}, audit.Finding{ID: "i", Severity: audit.Info}), false, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A first run has nothing to compare with, so nothing is new.
-	if first.Previous != nil {
-		t.Fatalf("first run previous = %v", first.Previous)
-	}
-	second, _ := s.record(sec("a", audit.Finding{ID: "y", Severity: audit.Medium}), true, now)
-	if len(second.Previous) != 1 || second.Previous[0] != "x" || !second.Admin {
-		t.Fatalf("second run = %+v", second)
-	}
-
-	// Rescanning one check leaves the others alone, and it all reloads.
-	s.record(sec("b"), false, now)
-	got := openChecks().snapshot()
-	if len(got) != 2 || got["a"].Section.Findings[0].ID != "y" {
-		t.Fatalf("reloaded = %+v", got)
-	}
-}
-
-func TestSkippedDoesNotReplaceResult(t *testing.T) {
-	tempData(t)
-	s := openChecks()
-	s.record(sec("btm", audit.Finding{ID: "x", Severity: audit.Low}), true, time.Now())
-	st, _ := s.record(audit.Section{ID: "btm", Skipped: "needs admin"}, false, time.Now())
-	if st.Section.Skipped != "" || !st.Admin {
-		t.Fatalf("skipped run replaced the admin result: %+v", st)
-	}
-	// With nothing to keep, the skip itself is the state.
-	st, _ = s.record(audit.Section{ID: "profiles", Skipped: "needs admin"}, false, time.Now())
-	if st.Section.Skipped == "" {
-		t.Fatalf("skip not recorded: %+v", st)
-	}
-}
-
 func TestMigrateHistory(t *testing.T) {
 	dir := tempData(t)
 	write := func(name string, v any) {
@@ -83,7 +42,7 @@ func TestMigrateHistory(t *testing.T) {
 		sec("a", audit.Finding{ID: "gone"}), sec("btm", audit.Finding{ID: "b"}),
 	}})
 
-	got := openChecks().snapshot()
+	got := openChecks().Snapshot()
 	if got["a"].ScannedAt != "2026-10-29T02:00:00Z" || len(got["a"].Previous) != 1 {
 		t.Fatalf("a should come from the newest audit: %+v", got["a"])
 	}

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"mohtaat/internal/store"
 )
 
 // listen opens a socket in a short temp path: macOS caps Unix socket paths at
@@ -31,7 +33,7 @@ func TestCollectRoundTrip(t *testing.T) {
 	var gotHome string
 	s := &Server{
 		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{UID: 501, Home: "/Users/someone"}, nil },
-		Run: func(_ context.Context, home string) (map[string]string, error) {
+		Run: func(_ context.Context, home string, _ ...string) (map[string]string, error) {
 			gotHome = home
 			return map[string]string{"btm": "items"}, nil
 		},
@@ -56,7 +58,7 @@ func TestCollectRefused(t *testing.T) {
 	ran := false
 	s := &Server{
 		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{}, errors.New("not an admin") },
-		Run: func(context.Context, string) (map[string]string, error) {
+		Run: func(context.Context, string, ...string) (map[string]string, error) {
 			ran = true
 			return nil, nil
 		},
@@ -74,5 +76,75 @@ func TestCollectRefused(t *testing.T) {
 func TestCollectNoDaemon(t *testing.T) {
 	if _, err := Collect(context.Background(), "/tmp/mohtaat-no-such.sock"); err == nil {
 		t.Fatal("expected an error with no daemon")
+	}
+}
+
+// fakeMonitor records what the server asks of it.
+type fakeMonitor struct {
+	events  chan Event
+	scanned []string
+	peer    Peer
+}
+
+func (f *fakeMonitor) State(p Peer) map[string]store.CheckState {
+	f.peer = p
+	return map[string]store.CheckState{"ssh": {ScannedAt: "2026-10-30T10:00:00Z"}}
+}
+
+func (f *fakeMonitor) Subscribe(p Peer) (<-chan Event, func()) { return f.events, func() {} }
+
+func (f *fakeMonitor) Scan(p Peer, checks []string) error {
+	f.scanned = checks
+	return nil
+}
+
+func TestMonitorOps(t *testing.T) {
+	path, l := listen(t)
+	mon := &fakeMonitor{events: make(chan Event, 4)}
+	s := &Server{
+		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{UID: 501}, nil },
+		Run:       func(context.Context, string, ...string) (map[string]string, error) { return nil, nil },
+		Monitor:   mon,
+	}
+	go s.Serve(l)
+	ctx := context.Background()
+
+	states, err := State(ctx, path)
+	if err != nil || states["ssh"].ScannedAt == "" || mon.peer.UID != 501 {
+		t.Fatalf("state = %v, %v, peer %+v", states, err, mon.peer)
+	}
+	if err := Scan(ctx, path, []string{"network"}); err != nil || len(mon.scanned) != 1 {
+		t.Fatalf("scan = %v, %v", mon.scanned, err)
+	}
+
+	st := store.CheckState{ScannedAt: "now"}
+	mon.events <- Event{Type: EventBegin, Reason: ReasonRequest, Checks: []string{"network"}}
+	mon.events <- Event{Type: EventCheck, State: &st}
+	mon.events <- Event{Type: EventDone}
+	sctx, cancel := context.WithCancel(ctx)
+	var got []Event
+	err = Subscribe(sctx, path, func(ev Event) {
+		got = append(got, ev)
+		if ev.Type == EventDone {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("subscribe ended with %v", err)
+	}
+	if len(got) != 3 || got[0].Reason != ReasonRequest || got[1].State == nil || got[1].State.ScannedAt != "now" {
+		t.Fatalf("events = %+v", got)
+	}
+}
+
+func TestMonitorOpsWithoutMonitor(t *testing.T) {
+	path, l := listen(t)
+	s := &Server{
+		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{UID: 501}, nil },
+		Run:       func(context.Context, string, ...string) (map[string]string, error) { return nil, nil },
+	}
+	go s.Serve(l)
+	if _, err := State(context.Background(), path); err == nil {
+		t.Fatal("state answered with no monitor")
 	}
 }
