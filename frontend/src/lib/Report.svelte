@@ -224,13 +224,15 @@
   .lnk { color: var(--ink); font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; padding: 0; margin-left: 4px; }
 
   .toolbar {
-    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 0; background: var(--paper);
+    /* Docked to the bottom of the scroll area like dedup's filter row, so
+       search and filters stay in reach while the checks scroll. */
+    order: 99; position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: 0 -18px -24px; padding: 8px 18px; background: var(--paper); border-top: 1px solid var(--rule);
   }
   .chips { display: flex; gap: 6px; }
   .divider { width: 1px; height: 16px; background: var(--rule-strong); margin: 0 2px; }
   .chip {
-    box-sizing: border-box; height: 26px; padding: 0 10px; border-radius: 99px; font-size: 12px; text-transform: capitalize;
+    box-sizing: border-box; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; text-transform: capitalize;
     border: 1px solid var(--rule-strong); color: var(--ink-soft); white-space: nowrap;
   }
   .chip.plain { text-transform: none; }
@@ -239,7 +241,7 @@
   .chip.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
   .chip.on span { color: var(--paper); opacity: 0.7; }
   .search {
-    flex: 1; min-width: 160px; box-sizing: border-box; height: 26px; padding: 0 12px; border-radius: 99px;
+    flex: 1; min-width: 160px; box-sizing: border-box; height: 24px; padding: 0 9px; border-radius: 6px;
     font-size: 12px; font-family: var(--sans); line-height: 1;
     border: 1px solid var(--rule-strong); background: transparent; color: var(--ink-soft); outline: none;
   }

@@ -546,7 +546,7 @@
 
   footer {
     display: flex; align-items: center; gap: 12px;
-    padding: 6px 14px; background: var(--card); border-top: 1px solid var(--rule);
+    box-sizing: border-box; flex: none; height: 40px; padding: 0 14px; background: var(--card); border-top: 1px solid var(--rule);
     white-space: nowrap;
   }
   .tally { flex: none; font-family: var(--mono); font-size: 11.5px; color: var(--ink-soft); }

@@ -47,10 +47,9 @@
     /* Clears the floating top bar, as the sidebar does. */
     padding: calc(var(--topbar-h) + 4px) 0 12px;
     background: var(--card-sunken);
-    overflow-y: auto; scrollbar-width: none;
+    overflow-y: auto;
     position: relative; z-index: 4;
   }
-  .rail::-webkit-scrollbar { display: none; }
   /* The hairline starts under the top bar so the window controls sit on one
      unbroken ground. */
   .rail::after {

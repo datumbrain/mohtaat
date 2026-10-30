@@ -11,3 +11,16 @@ const app = new App({
 })
 
 export default app
+
+// Show a scrollbar only while its element is scrolling (see style.css).
+const scrollTimers = new WeakMap<Element, number>();
+document.addEventListener(
+  "scroll",
+  (e) => {
+    const el = e.target instanceof Element ? e.target : document.documentElement;
+    el.setAttribute("data-scrolling", "");
+    clearTimeout(scrollTimers.get(el));
+    scrollTimers.set(el, window.setTimeout(() => el.removeAttribute("data-scrolling"), 800));
+  },
+  true,
+);

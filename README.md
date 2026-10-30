@@ -14,7 +14,7 @@ It looks for the usual signs of compromise: odd network connections, unsigned or
 
 > *Mohtaat* (محتاط) means "cautious" in Urdu.
 
-See [docs/checks.md](docs/checks.md) for exactly what each check runs and flags.
+See [docs/checks.md](docs/checks.md) for exactly what each check runs and flags. Planned work: [the current-state redesign](docs/redesign-current-state.md) and [the background monitor](docs/daemon-monitor.md).
 
 ## Development
 

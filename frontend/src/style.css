@@ -230,10 +230,16 @@ button {
   }
 }
 
-/* Scrollbars are left to macOS on purpose: no ::-webkit-scrollbar styling
-   anywhere. Any custom rule switches WebKit to a classic, always-present bar;
-   without one the system overlay bar appears while scrolling and fades out on
-   its own, and follows the light/dark appearance. */
+/* Thin scrollbars that only show while scrolling. The system bar is always
+   visible with a mouse attached, so it is styled here and the thumb stays
+   transparent until main.ts sets data-scrolling on the element being scrolled. */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: transparent; border-radius: 99px;
+  border: 1px solid transparent; background-clip: padding-box;
+}
+[data-scrolling]::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--ink) 35%, transparent); }
 
 /* Section headings (Checks, What it looks at): the serif at one size
    everywhere so they read as the same level. */
