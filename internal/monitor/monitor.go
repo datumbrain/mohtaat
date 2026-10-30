@@ -1,9 +1,9 @@
 // Package monitor is the background half of the helper daemon: it reruns
 // the checks on a schedule for the user at the console, keeps their current
 // state on disk, watches processes start, exit and connect (live.go), and
-// streams all of it to the app, with an alert for high findings that were
-// not there before. The app shows the alerts as notifications. It changes
-// nothing on the system.
+// streams all of it to the app, with an alert for medium and high findings
+// that were not there before. The app turns the alerts it is set to show
+// into notifications. It changes nothing on the system.
 package monitor
 
 import (
@@ -134,8 +134,8 @@ func (m *Monitor) poll(ctx context.Context, checks []audit.Check) {
 	m.run(ctx, u, checks, helper.ReasonPoll)
 }
 
-// run scans checks for u, records each result, streams it, and raises an
-// alert about new high findings.
+// run scans checks for u, records each result, streams it, and raises one
+// alert with the new medium and high findings.
 func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason string) {
 	m.init()
 	m.scanMu.Lock()
@@ -166,8 +166,7 @@ func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason 
 
 	st := m.storeFor(u.UID)
 	now := time.Now()
-	type found struct{ id, check, title string }
-	var alerts []found
+	var items []helper.AlertItem
 	m.RunChecks(ctx, env, checks, func(s audit.Section) {
 		next, old, had, err := st.Record(s, env.Admin, now)
 		if err != nil {
@@ -176,20 +175,15 @@ func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason 
 		m.publish(helper.Event{Type: helper.EventCheck, Reason: reason, State: &next, UID: u.UID})
 		// A first look is the baseline, not news.
 		if had {
-			for _, f := range store.NewlyHigh(old.Section, next.Section) {
-				alerts = append(alerts, found{s.ID, s.Title, f.Title})
+			for _, f := range store.NewlyFlagged(old.Section, next.Section, audit.Medium) {
+				items = append(items, helper.AlertItem{ID: f.ID, Check: s.ID, Where: s.Title, Title: f.Title, Severity: f.Severity})
 			}
 		}
 	})
 
 	// One alert per scan at most, however much turned up.
-	switch len(alerts) {
-	case 0:
-	case 1:
-		m.alert(u.UID, helper.Alert{Check: alerts[0].id, Title: alerts[0].check, Body: alerts[0].title})
-	default:
-		m.alert(u.UID, helper.Alert{Check: alerts[0].id, Title: "New high-risk findings",
-			Body: fmt.Sprintf("%d new, starting with %s", len(alerts), alerts[0].title)})
+	if len(items) > 0 {
+		m.alert(u.UID, helper.Alert{Source: helper.AlertChecks, Items: items})
 	}
 }
 

@@ -82,7 +82,7 @@ const (
 	EventCheck = "check" // one check finished; State is its new state
 	EventDone  = "done"  // the scan finished
 	EventPing  = "ping"  // keeps an idle subscription honest
-	EventAlert = "alert" // something worth a notification; Alert says what
+	EventAlert = "alert" // something that may be worth a notification; Alert says what
 	EventLive  = "live"  // a process started, exited or connected; Live says which
 )
 
@@ -105,12 +105,31 @@ type Event struct {
 	UID uint32 `json:"-"`
 }
 
-// Alert is a notification for the app to show. Check is the check it came
-// from, or "live" for the process watcher, so a click can open the right page.
+// Alert sources: the scheduled checks or the process watcher.
+const (
+	AlertChecks = "checks"
+	AlertLive   = "live"
+)
+
+// Alert is new medium or high findings, which may be worth a notification.
+// The daemon sends them all; the app decides from the user's settings
+// (level, sources, reviewed findings) what to show and how to word it.
 type Alert struct {
+	Source string      `json:"source"`
+	Items  []AlertItem `json:"items"`
+}
+
+// AlertItem is one new finding in an alert.
+type AlertItem struct {
+	// ID is the finding's ID, so a finding marked as reviewed in the app can
+	// be left out.
+	ID string `json:"id"`
+	// Check is the check's ID, or "live", so a click opens the right page.
 	Check string `json:"check"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	// Where is the check's title, or "Live activity".
+	Where    string `json:"where"`
+	Title    string `json:"title"`
+	Severity string `json:"severity"`
 }
 
 // Live kinds.

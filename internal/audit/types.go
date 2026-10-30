@@ -58,6 +58,9 @@ func rank(s string) int {
 	return 0
 }
 
+// AtLeast reports whether severity s is min or above.
+func AtLeast(s, min string) bool { return rank(s) >= rank(min) }
+
 // Worst returns the highest severity among findings.
 func Worst(fs []Finding) string {
 	w := Info

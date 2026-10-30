@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   RevealApp: vi.fn(),
   RevealHelper: vi.fn(),
   SetKeepRunning: vi.fn(),
+  NotifySettings: vi.fn(),
+  SetNotifySettings: vi.fn(),
 }));
 vi.mock("../../wailsjs/go/main/App", () => api);
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   state = fresh();
   for (const fn of Object.values(api)) fn.mockReset().mockResolvedValue(undefined);
   api.Permissions.mockImplementation(async () => structuredClone(state));
+  api.NotifySettings.mockResolvedValue({ level: "high", checks: true, live: true, skipReviewed: true });
   api.InstallHelper.mockImplementation(async () => {
     state.helper = "requiresApproval";
     return state.helper;
@@ -77,7 +80,7 @@ describe("notifications step", () => {
   it("turns Skip into Continue when Keep running is ticked", async () => {
     // As reported: notifications refused, then the box ticked.
     const { container } = open(3, { notifications: "denied" });
-    const box = await screen.findByRole("checkbox");
+    const box = await screen.findByRole("checkbox", { name: /Keep running in the menu bar/ });
     expect(forward(container)).toBe("Skip for now");
 
     await fireEvent.click(box);

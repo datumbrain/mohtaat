@@ -68,16 +68,26 @@ func TestPutKeepsNewer(t *testing.T) {
 	}
 }
 
-func TestNewlyHigh(t *testing.T) {
+func TestNewlyFlagged(t *testing.T) {
 	before := sec("n", audit.Finding{ID: "a", Severity: audit.High}, audit.Finding{ID: "b", Severity: audit.Low})
 	now := sec("n",
 		audit.Finding{ID: "a", Severity: audit.High},   // already flagged
 		audit.Finding{ID: "b", Severity: audit.High},   // was flagged low: not new
 		audit.Finding{ID: "c", Severity: audit.High},   // new
-		audit.Finding{ID: "d", Severity: audit.Medium}, // new but not high
+		audit.Finding{ID: "d", Severity: audit.Medium}, // new, medium
+		audit.Finding{ID: "e", Severity: audit.Low},    // new, low
+		audit.Finding{ID: "f", Severity: audit.Info},   // context, never flagged
 	)
-	got := NewlyHigh(before, now)
-	if len(got) != 1 || got[0].ID != "c" {
-		t.Fatalf("NewlyHigh = %+v", got)
+	ids := func(fs []audit.Finding) (out []string) {
+		for _, f := range fs {
+			out = append(out, f.ID)
+		}
+		return out
+	}
+	if got := ids(NewlyFlagged(before, now, audit.High)); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("high = %v", got)
+	}
+	if got := ids(NewlyFlagged(before, now, audit.Medium)); len(got) != 2 || got[0] != "c" || got[1] != "d" {
+		t.Fatalf("medium = %v", got)
 	}
 }

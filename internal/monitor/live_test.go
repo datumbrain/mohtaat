@@ -68,14 +68,17 @@ func TestWatchProcs(t *testing.T) {
 		t.Fatalf("start = %+v", start)
 	}
 	// Two live events and one alert reach a subscriber of any user.
-	var alerts int
+	var alerts []helper.Alert
 	for len(events) > 0 {
 		if ev := <-events; ev.Type == helper.EventAlert {
-			alerts++
+			alerts = append(alerts, *ev.Alert)
 		}
 	}
-	if alerts != 1 {
-		t.Fatalf("alerts = %d", alerts)
+	if len(alerts) != 1 || alerts[0].Source != helper.AlertLive || len(alerts[0].Items) != 1 {
+		t.Fatalf("alerts = %+v", alerts)
+	}
+	if it := alerts[0].Items[0]; it.ID != "live|/tmp/evil" || it.Check != "live" || it.Severity != audit.High || !strings.HasPrefix(it.Title, "evil: ") {
+		t.Fatalf("item = %+v", it)
 	}
 }
 

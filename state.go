@@ -10,23 +10,32 @@ import (
 
 // state is what the user decided, kept apart from what the checks found
 // (checks.json): findings marked as reviewed, keyed by finding ID so the mark
-// survives rescans, whether the setup guide has been seen, and whether
-// Mohtaat keeps running in the menu bar.
+// survives rescans, whether the setup guide has been seen, whether Mohtaat
+// keeps running in the menu bar, and what it notifies about.
 type state struct {
 	mu          sync.Mutex
 	path        string
 	Ignored     []string `json:"ignored"`
 	Onboarded   bool     `json:"onboarded"`
 	KeepRunning bool     `json:"keepRunning"`
+	// Notify is nil until changed, which means the defaults.
+	Notify *NotifySettings `json:"notify,omitempty"`
 }
 
 func openState() *state {
-	s := &state{}
-	if dir, err := os.UserConfigDir(); err == nil {
-		s.path = filepath.Join(dir, "Mohtaat", "state.json")
-		if b, err := os.ReadFile(s.path); err == nil {
-			_ = json.Unmarshal(b, s)
-		}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return &state{}
+	}
+	return loadState(filepath.Join(dir, "Mohtaat", "state.json"))
+}
+
+// loadState reads the state saved at path; a missing or unreadable file is
+// a fresh state.
+func loadState(path string) *state {
+	s := &state{path: path}
+	if b, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(b, s)
 	}
 	return s
 }
@@ -83,6 +92,22 @@ func (s *state) keepRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.KeepRunning
+}
+
+func (s *state) notify() NotifySettings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Notify == nil {
+		return defaultNotify()
+	}
+	return *s.Notify
+}
+
+func (s *state) setNotify(n NotifySettings) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Notify = &n
+	s.saveLocked()
 }
 
 func (s *state) onboarded() bool {

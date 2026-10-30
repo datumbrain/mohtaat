@@ -214,9 +214,14 @@ func (m *Monitor) watchProcs(ctx context.Context) {
 			Kind: helper.LiveStart, PID: p.pid, PPID: p.ppid, Parent: parent, User: p.user,
 			Path: p.path, Args: args[p.pid], Signer: mk.signer, Severity: mk.severity, Reasons: mk.reasons,
 		})
-		if mk.severity == audit.High && !l.alerted[p.path] {
+		// Medium and high starts, once per program; the app decides which
+		// to show.
+		if audit.AtLeast(mk.severity, audit.Medium) && !l.alerted[p.path] {
 			l.alerted[p.path] = true
-			m.alert(0, helper.Alert{Check: "live", Title: "Suspicious program started", Body: baseName(p.path) + ": " + mk.reasons[0]})
+			m.alert(0, helper.Alert{Source: helper.AlertLive, Items: []helper.AlertItem{{
+				ID: "live|" + p.path, Check: "live", Where: "Live activity",
+				Title: baseName(p.path) + ": " + mk.reasons[0], Severity: mk.severity,
+			}}})
 		}
 	}
 }

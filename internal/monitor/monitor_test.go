@@ -54,7 +54,7 @@ func TestPollRecordsStreamsAndNotifies(t *testing.T) {
 	me := User{UID: 501, Name: "someone", Home: "/Users/someone"}
 	f := &fake{runs: [][]audit.Finding{
 		{{ID: "a", Severity: audit.Low, Title: "rapportd"}},
-		{{ID: "a", Severity: audit.Low}, {ID: "b", Severity: audit.High, Title: "nc listening on 4444"}},
+		{{ID: "a", Severity: audit.Low}, {ID: "b", Severity: audit.High, Title: "nc listening on 4444"}, {ID: "c", Severity: audit.Medium, Title: "rapportd on a new port"}, {ID: "d", Severity: audit.Low, Title: "a low one"}},
 	}}
 	m := newMonitor(t, f, &me)
 	events, cancel := m.Subscribe(helper.Peer{UID: 501})
@@ -71,7 +71,7 @@ func TestPollRecordsStreamsAndNotifies(t *testing.T) {
 		t.Fatalf("collected keys = %v", f.keys)
 	}
 	st := m.State(helper.Peer{UID: 501})["network"]
-	if len(st.Section.Findings) != 2 || len(st.Previous) != 1 || st.Previous[0] != "a" {
+	if len(st.Section.Findings) != 4 || len(st.Previous) != 1 || st.Previous[0] != "a" {
 		t.Fatalf("network state = %+v", st)
 	}
 
@@ -89,10 +89,17 @@ func TestPollRecordsStreamsAndNotifies(t *testing.T) {
 	if len(got) != 10 || got[0] != helper.EventBegin || got[4] != helper.EventDone {
 		t.Fatalf("events = %v", got)
 	}
-	// The first look is the baseline; only the second run's new high
-	// finding is worth an alert.
-	if len(alerts) != 1 || alerts[0].Body != "nc listening on 4444" || alerts[0].Check != "network" {
+	// The first look is the baseline. The second run's new medium and high
+	// findings go to the app in one alert, which decides what to show; low
+	// ones never do.
+	if len(alerts) != 1 || alerts[0].Source != helper.AlertChecks || len(alerts[0].Items) != 2 {
 		t.Fatalf("alerts = %+v", alerts)
+	}
+	if it := alerts[0].Items[0]; it.ID != "b" || it.Title != "nc listening on 4444" || it.Check != "network" || it.Where != "Network connections" || it.Severity != audit.High {
+		t.Fatalf("item = %+v", it)
+	}
+	if it := alerts[0].Items[1]; it.ID != "c" || it.Severity != audit.Medium {
+		t.Fatalf("item = %+v", it)
 	}
 	if len(other) != 0 {
 		t.Fatal("another user's subscription saw these events")

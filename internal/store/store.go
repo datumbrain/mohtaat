@@ -167,16 +167,17 @@ func FlaggedIDs(secs []audit.Section) []string {
 	return ids
 }
 
-// NewlyHigh lists the high findings in now that were not flagged in before:
-// what is worth interrupting someone for.
-func NewlyHigh(before, now audit.Section) []audit.Finding {
+// NewlyFlagged lists the findings in now, of severity min or above, that
+// were not flagged in before: what may be worth interrupting someone for.
+// A finding that was flagged at a lower severity is not new.
+func NewlyFlagged(before, now audit.Section, min string) []audit.Finding {
 	seen := map[string]bool{}
 	for _, id := range FlaggedIDs([]audit.Section{before}) {
 		seen[id] = true
 	}
 	var out []audit.Finding
 	for _, f := range now.Findings {
-		if f.Severity == audit.High && !seen[f.ID] {
+		if audit.AtLeast(f.Severity, min) && !seen[f.ID] {
 			out = append(out, f)
 		}
 	}

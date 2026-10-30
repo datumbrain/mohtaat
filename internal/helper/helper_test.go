@@ -127,7 +127,7 @@ func TestMonitorOps(t *testing.T) {
 	st := store.CheckState{ScannedAt: "now"}
 	mon.events <- Event{Type: EventBegin, Reason: ReasonRequest, Checks: []string{"network"}}
 	mon.events <- Event{Type: EventCheck, State: &st}
-	mon.events <- Event{Type: EventAlert, Alert: &Alert{Check: "live", Title: "t", Body: "b"}}
+	mon.events <- Event{Type: EventAlert, Alert: &Alert{Source: AlertLive, Items: []AlertItem{{ID: "live|/tmp/x", Check: "live", Title: "x", Severity: "high"}}}}
 	mon.events <- Event{Type: EventDone}
 	sctx, cancel := context.WithCancel(ctx)
 	var got []Event

@@ -15,6 +15,7 @@
     SetKeepRunning,
   } from "../../wailsjs/go/main/App";
   import Monogram from "./Monogram.svelte";
+  import NotifySettings from "./NotifySettings.svelte";
   import type { Permissions as Perms } from "./audit";
   import { LAST_STEP, STEP, fdaFor, fdaStep, helperStep, loginView, notesStep, problemText, stepView } from "./setup";
 
@@ -293,8 +294,8 @@
         <p class="kicker">Step 3 of 4</p>
         <h2>Notifications {#if loaded}<span class="st {notesV.tone}" data-testid="status">{notesV.status}</span>{/if}</h2>
         <p class="lead">
-          Mohtaat tells you when something new and high-risk turns up: a finding from the background checks,
-          or a suspicious program starting. Nothing else, so it stays worth reading.
+          Mohtaat tells you when something new turns up: a finding from the background checks, or a
+          suspicious program starting. By default only high-risk ones, so it stays worth reading.
         </p>
         {#if loaded}
           <p class="act">
@@ -336,6 +337,7 @@
           {:else}
             <p class="faint">Without it, notifications only arrive while Mohtaat is open.</p>
           {/if}
+          <NotifySettings />
         {/if}
         {#if error}<p class="err" role="alert">{error}</p>{/if}
       </div>

@@ -83,7 +83,7 @@ func (a *App) followOnce(ctx context.Context) error {
 			}
 		case helper.EventAlert:
 			if ev.Alert != nil {
-				postNotification(ev.Alert.Title, ev.Alert.Body, ev.Alert.Check)
+				a.notifyAlert(*ev.Alert)
 			}
 		case helper.EventLive:
 			if ev.Live != nil && a.addLive(*ev.Live) {
