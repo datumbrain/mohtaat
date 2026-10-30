@@ -10,18 +10,21 @@
     Reveal,
     FinishOnboarding,
     ShowAbout,
+    LiveEvents,
+    TakePendingOpen,
   } from "../wailsjs/go/main/App";
   import { EventsOn } from "../wailsjs/runtime/runtime";
   import CheckList from "./lib/CheckList.svelte";
   import CheckView from "./lib/CheckView.svelte";
+  import LiveView from "./lib/LiveView.svelte";
   import Overview from "./lib/Overview.svelte";
   import Setup from "./lib/Setup.svelte";
   import TopBar from "./lib/TopBar.svelte";
-  import type { CheckState, HelperStatus, SectionInfo } from "./lib/audit";
+  import { fdaDone, liveFlagged, type CheckState, type HelperStatus, type LiveEvent, type NotesStatus, type SectionInfo } from "./lib/audit";
 
-  // The overview of every check, or one check's own page (id is the check's
-  // id there).
-  type View = "overview" | "check";
+  // The overview of every check, live activity, or one check's own page (id
+  // is the check's id there).
+  type View = "overview" | "live" | "check";
   type Nav = { view: View; id: string | null };
 
   let view: View = "overview";
@@ -80,6 +83,14 @@
   }
   const openCheck = (id: string) => navigate({ view: "check", id });
   const goHome = () => navigate({ view: "overview", id: null });
+  const goLive = () => navigate({ view: "live", id: null });
+
+  // A clicked notification names the check it is about, or "live".
+  function openFrom(id: string) {
+    if (!id) return;
+    if (id === "live") goLive();
+    else if (sections.some((s) => s.id === id)) openCheck(id);
+  }
 
   let sections: SectionInfo[] = [];
   // Every check's latest result, as checks.json has it; scan:check events
@@ -89,6 +100,24 @@
   let version = "";
   let helper: HelperStatus = "unavailable";
   let fda = false;
+  let notes: NotesStatus = "unavailable";
+
+  // What the process watcher reported, oldest first, as the app holds it.
+  const LIVE_KEEP = 1000;
+  let live: LiveEvent[] = [];
+  // The newest live event seen on the Live page; flagged ones after it get
+  // a count in the sidebar.
+  let liveSeen = 0;
+  $: if (view === "live" && live.length) liveSeen = live[live.length - 1].seq;
+  $: liveUnseen = live.filter((e) => e.seq > liveSeen && liveFlagged(e)).length;
+
+  async function loadLive() {
+    try {
+      live = ((await LiveEvents()) ?? []) as LiveEvent[];
+    } catch {
+      // Nothing to show until the next event.
+    }
+  }
   // Whether the background monitor is feeding results in (helper approved
   // and connected). It keeps every check current, so there is no scan on
   // launch while it runs.
@@ -155,7 +184,8 @@
     const cur = await Current();
     states = (cur.checks ?? {}) as Record<string, CheckState>;
     helper = cur.helper as HelperStatus;
-    fda = cur.fullDiskAccess;
+    fda = fdaDone(cur);
+    notes = cur.notifications as NotesStatus;
     monitoring = cur.monitoring;
     return cur;
   }
@@ -212,10 +242,25 @@
     // The monitor's state was copied in on connecting: what it found while
     // the app was closed.
     offs.push(EventsOn("state:changed", () => refresh().catch(() => {})));
+    offs.push(EventsOn("live:event", (e: LiveEvent) => {
+      live = live.length >= LIVE_KEEP ? [...live.slice(live.length - LIVE_KEEP + 1), e] : [...live, e];
+    }));
+    // The daemon's backlog replaced the app's, numbered afresh after a
+    // daemon restart.
+    offs.push(EventsOn("live:reset", () => {
+      liveSeen = 0;
+      loadLive();
+    }));
+    offs.push(EventsOn("open:check", () => {
+      TakePendingOpen().then(openFrom).catch(() => {});
+    }));
 
     (async () => {
       sections = (await Sections()) ?? [];
+      loadLive();
       const cur = await refresh();
+      // Launched by clicking a notification.
+      openFrom(await TakePendingOpen().catch(() => ""));
       ignored = new Set(cur.ignored ?? []);
       version = cur.version;
       if (cur.scanning) {
@@ -242,7 +287,7 @@
   <Setup
     step={setupStep}
     on:finish={finishSetup}
-    on:perms={(e) => { helper = e.detail.helper; fda = e.detail.fullDiskAccess; }}
+    on:perms={(e) => { helper = e.detail.helper; fda = fdaDone(e.detail); notes = e.detail.notifications; }}
   />
 {/if}
 
@@ -264,18 +309,30 @@
   {ignored}
   {helper}
   {fda}
+  {notes}
+  {liveUnseen}
+  liveActive={view === "live"}
   {version}
   pending={scanning?.pending ?? new Set()}
   homeActive={view === "overview"}
   activeId={view === "check" ? viewingId : null}
   on:home={goHome}
+  on:live={goLive}
   on:open={(e) => openCheck(e.detail)}
   on:setup={(e) => (setupStep = e.detail)}
   on:about={() => ShowAbout()}
 />
 <div class="shell">
   <main bind:this={main}>
-    {#if view === "check" && checkInfo}
+    {#if view === "live"}
+      <LiveView
+        events={live}
+        {monitoring}
+        {helper}
+        on:setup={(e) => (setupStep = e.detail)}
+        on:reveal={reveal}
+      />
+    {:else if view === "check" && checkInfo}
       <CheckView
         info={checkInfo}
         state={states[checkInfo.id] ?? null}

@@ -49,6 +49,14 @@ func (a *App) followOnce(ctx context.Context) error {
 	if len(states) > 0 {
 		runtime.EventsEmit(a.ctx, "state:changed")
 	}
+	// The daemon's memory of live activity replaces the app's: after a
+	// daemon restart its numbering starts again.
+	if recent, err := helper.Recent(ctx, helper.SocketPath); err == nil {
+		a.mu.Lock()
+		a.live = recent
+		a.mu.Unlock()
+		runtime.EventsEmit(a.ctx, "live:reset")
+	}
 	a.setMonitoring(true)
 
 	return helper.Subscribe(ctx, helper.SocketPath, func(ev helper.Event) {
@@ -73,8 +81,30 @@ func (a *App) followOnce(ctx context.Context) error {
 				a.mu.Unlock()
 				runtime.EventsEmit(a.ctx, "scan:done", ScanEvent{})
 			}
+		case helper.EventAlert:
+			if ev.Alert != nil {
+				postNotification(ev.Alert.Title, ev.Alert.Body, ev.Alert.Check)
+			}
+		case helper.EventLive:
+			if ev.Live != nil && a.addLive(*ev.Live) {
+				runtime.EventsEmit(a.ctx, "live:event", ev.Live)
+			}
 		}
 	})
+}
+
+// addLive keeps one live event, unless it arrived already with the backlog.
+func (a *App) addLive(ev helper.Live) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if n := len(a.live); n > 0 && ev.Seq <= a.live[n-1].Seq {
+		return false
+	}
+	a.live = append(a.live, ev)
+	if n := len(a.live) - liveKeep; n > 0 {
+		a.live = append([]helper.Live{}, a.live[n:]...)
+	}
+	return true
 }
 
 func (a *App) setMonitoring(on bool) {

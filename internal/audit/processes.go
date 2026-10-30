@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -120,3 +121,85 @@ func base(p string) string {
 	}
 	return p
 }
+
+// liveArgs matches command lines that fetch and run code or open a shell to
+// another machine. It is stricter than evilArgs: the process watcher sees
+// every command any app runs, and "sh -c" alone is everyday.
+var liveArgs = regexp.MustCompile(`(curl|wget)[^|;]*\|\s*(ba|z)?sh|base64 +(-d|-D|--decode)|/dev/tcp/|\bnc(at)? +(-[a-z]*e|.*-e +/bin/)|python[0-9.]* +-c .*(socket|pty\.spawn)`)
+
+// scriptRun matches an interpreter running a script from a temp or shared
+// folder: a script started that way shows up as the interpreter, not as the
+// script. Per-user temp folders (/var/folders) are left out; build tools run
+// from there all day.
+var scriptRun = regexp.MustCompile(`^\S*(sh|bash|zsh|python[0-9.]*|perl|ruby|node|osascript)\s+(-\S+\s+)*(/tmp/|/private/tmp/|/var/tmp/|/private/var/tmp/|/Users/Shared/)`)
+
+// AssessProcess says what is unusual about a process that just started,
+// from its signature, where it runs from and its command line. It returns
+// the severity (Info when nothing is) and the reasons, in plain words.
+func AssessProcess(si SignInfo, path, args string) (string, []string) {
+	sev := Info
+	var why []string
+	bump := func(s, reason string) {
+		if rank(s) > rank(sev) {
+			sev = s
+		}
+		why = append(why, reason)
+	}
+	unsigned := false
+	switch {
+	case si.Unknown:
+	case si.Signed && !si.Valid:
+		bump(High, "Signature is broken: the binary was changed after signing")
+	case !si.Signed:
+		unsigned = true
+		bump(Medium, "Not signed")
+	}
+	if SuspiciousLocation(path) {
+		switch {
+		case unsigned:
+			bump(High, "Runs from a temp, shared or hidden folder")
+		case si.Adhoc:
+			// Apple Silicon runs no native code without a signature, so
+			// malware signs itself ad hoc. So do developer tools, though.
+			bump(Medium, "Signed ad hoc, with no developer behind it, and runs from a temp, shared or hidden folder")
+		default:
+			bump(Low, "Runs from a temp, shared or hidden folder")
+		}
+	}
+	if scriptRun.MatchString(args) {
+		bump(Medium, "Runs a script from a temp or shared folder")
+	}
+	if strings.HasPrefix(path, "/") && !exists(path) {
+		bump(Medium, "Its file was deleted after it started")
+	}
+	if liveArgs.MatchString(args) {
+		bump(High, "Command line downloads and runs code, or opens a remote shell")
+	}
+	return sev, why
+}
+
+// Signer names who signed a binary, in a word or two.
+func Signer(si SignInfo) string {
+	switch {
+	case si.Unknown:
+		return "unknown"
+	case si.Signed && !si.Valid:
+		return "broken"
+	case !si.Signed:
+		return "unsigned"
+	case si.Apple:
+		return "Apple"
+	case si.TeamID != "":
+		return si.TeamID
+	case si.Adhoc:
+		return "ad-hoc"
+	}
+	return "signed"
+}
+
+// Conn is one connection or listening port from lsof.
+type Conn = conn
+
+// Connections parses `lsof -nP +c 0 -i` into its established connections
+// and listening ports.
+func Connections(out string) []Conn { return parseLsof(out) }

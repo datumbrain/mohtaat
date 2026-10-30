@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
-  import { HOME_ICON, iconFor, shortTitle } from "./checkIcons";
-  import { isStale, statusOf, type CheckState, type HelperStatus, type SectionInfo } from "./audit";
+  import { HOME_ICON, LIVE_ICON, iconFor, shortTitle } from "./checkIcons";
+  import { isStale, statusOf, type CheckState, type HelperStatus, type NotesStatus, type SectionInfo } from "./audit";
 
   // Expanded shows icons and names; collapsed narrows to an icon rail with a
   // count on each check. It never hides completely. App owns the state,
@@ -13,16 +13,21 @@
   // The check whose page is open, or null on the overview.
   export let activeId: string | null = null;
   export let homeActive = false;
+  export let liveActive = false;
+  // Flagged live activity not looked at yet.
+  export let liveUnseen = 0;
   // Checks still waiting in the scan that is running, if any.
   export let pending: Set<string> = new Set();
   export let helper: HelperStatus = "unavailable";
   export let fda = false;
+  export let notes: NotesStatus = "unavailable";
   // Release tag shown in the footer; empty until the backend answers.
   export let version = "";
 
   // setup opens the setup guide at a step: 1 is the admin helper, 2 Full
-  // Disk Access.
-  const dispatch = createEventDispatcher<{ home: void; open: string; setup: number; about: void }>();
+  // Disk Access, 3 notifications.
+  const dispatch = createEventDispatcher<{ home: void; live: void; open: string; setup: number; about: void }>();
+  $: notesOn = notes === "authorized" || notes === "provisional";
 
   // Staleness is judged against the time the states last changed.
   let now = Date.now();
@@ -43,6 +48,8 @@
   // collapsed rail.
   const KEY_ICON = ["M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", "M16.5 7.5h.01"];
   const DISK_ICON = ["M22 12H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z", "M6 16h.01", "M10 16h.01"];
+  // Lucide "bell".
+  const BELL_ICON = ["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"];
   const HELP_ICON = ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"];
 
   const statusText = (title: string, st: CheckState | undefined, waiting: boolean) => {
@@ -64,6 +71,14 @@
       </span>
       <span class="name">Overview</span>
       {#if totalReview}<span class="state review">{totalReview}</span>{/if}
+    </button>
+    <button class="row home" class:on={liveActive} on:click={() => dispatch("live")} title={expanded ? "" : liveUnseen ? `Live: ${liveUnseen} new flagged` : "Live activity"}>
+      <span class="icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">{#each LIVE_ICON as d}<path {d} />{/each}</svg>
+        {#if liveUnseen}<span class="badge high">{liveUnseen > 99 ? "99+" : liveUnseen}</span>{/if}
+      </span>
+      <span class="name">Live</span>
+      {#if liveUnseen}<span class="state high">{liveUnseen}</span>{/if}
     </button>
 
     <h2 class="label">Checks</h2>
@@ -120,6 +135,14 @@
       </span>
       <span class="name">Full Disk Access</span>
       <span class="pill" class:on={fda}>{fda ? "on" : "off"}</span>
+    </button>
+    <button class="row perm" on:click={() => dispatch("setup", 3)} title={expanded ? "" : `Notifications: ${notesOn ? "on" : "off"}`}>
+      <span class="icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">{#each BELL_ICON as d}<path {d} />{/each}</svg>
+        <span class="mark" class:ok={notesOn} aria-hidden="true"></span>
+      </span>
+      <span class="name">Notifications</span>
+      <span class="pill" class:on={notesOn}>{notesOn ? "on" : "off"}</span>
     </button>
   </div>
 

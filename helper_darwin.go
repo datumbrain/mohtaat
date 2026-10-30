@@ -61,7 +61,11 @@ import "C"
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"unsafe"
+
+	"mohtaat/internal/helper"
 )
 
 // Helper states, as the frontend sees them.
@@ -81,6 +85,15 @@ func helperStatus() string {
 		return helperEnabled
 	case 2:
 		return helperRequiresApproval
+	case 3:
+		// SMAppServiceStatusNotFound. Recent macOS reports a service that was
+		// never registered (or was removed) this way too, not only one
+		// missing from the bundle, so the bundle decides which it is.
+		if app := bundlePath(); app != "" {
+			if _, err := os.Stat(filepath.Join(app, "Contents", "Library", "LaunchDaemons", helper.PlistName)); err == nil {
+				return helperNotRegistered
+			}
+		}
 	}
 	return helperUnavailable
 }
@@ -108,7 +121,9 @@ func (a *App) InstallHelper() (string, error) {
 
 // RemoveHelper unregisters the admin helper; admin checks go back to asking
 // for a password.
-func (a *App) RemoveHelper() error { return cErr(C.unregisterHelper()) }
+func (a *App) RemoveHelper() error { return removeHelper() }
+
+func removeHelper() error { return cErr(C.unregisterHelper()) }
 
 // OpenLoginItems opens System Settings → Login Items, where the helper is
 // approved or switched off.

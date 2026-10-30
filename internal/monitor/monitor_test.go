@@ -13,10 +13,9 @@ import (
 // fake swaps the real checks for a scripted run: each call returns the next
 // set of network findings.
 type fake struct {
-	mu    sync.Mutex
-	runs  [][]audit.Finding
-	keys  [][]string
-	notes []string
+	mu   sync.Mutex
+	runs [][]audit.Finding
+	keys [][]string
 }
 
 func newMonitor(t *testing.T, f *fake, console *User) *Monitor {
@@ -33,11 +32,6 @@ func newMonitor(t *testing.T, f *fake, console *User) *Monitor {
 			f.keys = append(f.keys, keys)
 			f.mu.Unlock()
 			return map[string]string{}, nil
-		},
-		Notify: func(_ User, title, body string) {
-			f.mu.Lock()
-			f.notes = append(f.notes, body)
-			f.mu.Unlock()
 		},
 		RunChecks: func(_ context.Context, _ *audit.Env, checks []audit.Check, on func(audit.Section)) []audit.Section {
 			f.mu.Lock()
@@ -72,11 +66,6 @@ func TestPollRecordsStreamsAndNotifies(t *testing.T) {
 	m.poll(context.Background(), checks)
 	m.poll(context.Background(), checks)
 
-	// The first look is the baseline; only the second run's new high
-	// finding is worth a notification.
-	if len(f.notes) != 1 || f.notes[0] != "nc listening on 4444" {
-		t.Fatalf("notes = %v", f.notes)
-	}
 	// Only the network check reads a privileged output.
 	if len(f.keys) != 2 || len(f.keys[0]) != 1 || f.keys[0][0] != "lsof" {
 		t.Fatalf("collected keys = %v", f.keys)
@@ -87,13 +76,23 @@ func TestPollRecordsStreamsAndNotifies(t *testing.T) {
 	}
 
 	var got []string
+	var alerts []helper.Alert
 	for len(events) > 0 {
 		ev := <-events
+		if ev.Type == helper.EventAlert {
+			alerts = append(alerts, *ev.Alert)
+			continue
+		}
 		got = append(got, ev.Type)
 	}
 	// begin, three checks, done; twice.
 	if len(got) != 10 || got[0] != helper.EventBegin || got[4] != helper.EventDone {
 		t.Fatalf("events = %v", got)
+	}
+	// The first look is the baseline; only the second run's new high
+	// finding is worth an alert.
+	if len(alerts) != 1 || alerts[0].Body != "nc listening on 4444" || alerts[0].Check != "network" {
+		t.Fatalf("alerts = %+v", alerts)
 	}
 	if len(other) != 0 {
 		t.Fatal("another user's subscription saw these events")

@@ -44,6 +44,10 @@ const (
 	OpSubscribe = "subscribe"
 	// OpScan runs the given checks (all when none are given) now.
 	OpScan = "scan"
+	// OpAccess reports what the daemon itself is allowed to read.
+	OpAccess = "access"
+	// OpRecent returns the live activity the daemon still remembers.
+	OpRecent = "recent"
 )
 
 // Request is the only thing a caller sends.
@@ -56,7 +60,16 @@ type Request struct {
 type Response struct {
 	Priv   map[string]string           `json:"priv,omitempty"`
 	Checks map[string]store.CheckState `json:"checks,omitempty"`
+	Access *Access                     `json:"access,omitempty"`
+	Live   []Live                      `json:"live,omitempty"`
 	Error  string                      `json:"error,omitempty"`
+}
+
+// Access is what the daemon can read. Full Disk Access is granted per
+// program, so the daemon needs its own grant to read the system privacy
+// database, whatever the app was given.
+type Access struct {
+	FullDiskAccess bool `json:"fullDiskAccess"`
 }
 
 // Event types on a subscription.
@@ -65,6 +78,8 @@ const (
 	EventCheck = "check" // one check finished; State is its new state
 	EventDone  = "done"  // the scan finished
 	EventPing  = "ping"  // keeps an idle subscription honest
+	EventAlert = "alert" // something worth a notification; Alert says what
+	EventLive  = "live"  // a process started, exited or connected; Live says which
 )
 
 // Scan reasons, so the app can show progress for scans someone asked for
@@ -80,7 +95,49 @@ type Event struct {
 	Reason string            `json:"reason,omitempty"`
 	Checks []string          `json:"checks,omitempty"`
 	State  *store.CheckState `json:"state,omitempty"`
-	UID    uint32            `json:"-"`
+	Alert  *Alert            `json:"alert,omitempty"`
+	Live   *Live             `json:"live,omitempty"`
+	// UID is who the event is for; 0 is everyone subscribed.
+	UID uint32 `json:"-"`
+}
+
+// Alert is a notification for the app to show. Check is the check it came
+// from, or "live" for the process watcher, so a click can open the right page.
+type Alert struct {
+	Check string `json:"check"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// Live kinds.
+const (
+	LiveStart   = "start"   // a process started
+	LiveExit    = "exit"    // a process exited
+	LiveConnect = "connect" // a process opened a connection or a listening port
+)
+
+// Live is one thing the process watcher saw happen.
+type Live struct {
+	// Seq numbers events from one daemon run, so a reconnecting app can tell
+	// what it already has.
+	Seq  int64  `json:"seq"`
+	At   string `json:"at"` // RFC3339 with milliseconds
+	Kind string `json:"kind"`
+	PID  int    `json:"pid"`
+	PPID int    `json:"ppid,omitempty"`
+	// Parent is the parent's executable path, when it was still running.
+	Parent string `json:"parent,omitempty"`
+	User   string `json:"user"`
+	Path   string `json:"path"`
+	Args   string `json:"args,omitempty"`
+	// Signer is who signed the binary, in words: "Apple", a team ID,
+	// "ad-hoc", "unsigned", "broken" or "unknown".
+	Signer string `json:"signer,omitempty"`
+	// Remote is the peer of a connection, or the address a port listens on.
+	Remote   string   `json:"remote,omitempty"`
+	Listen   bool     `json:"listen,omitempty"`
+	Severity string   `json:"severity"`
+	Reasons  []string `json:"reasons,omitempty"`
 }
 
 // collectTimeout bounds a whole request: the batch runs lsof and sfltool,
@@ -143,6 +200,25 @@ func State(ctx context.Context, socket string) (map[string]store.CheckState, err
 	return res.Checks, nil
 }
 
+// AccessOf asks the daemon what it can read.
+func AccessOf(ctx context.Context, socket string) (Access, error) {
+	res, err := call(ctx, socket, Request{Op: OpAccess})
+	if err != nil || res.Access == nil {
+		return Access{}, err
+	}
+	return *res.Access, nil
+}
+
+// Recent asks the daemon for the live activity it still remembers, oldest
+// first.
+func Recent(ctx context.Context, socket string) ([]Live, error) {
+	res, err := call(ctx, socket, Request{Op: OpRecent})
+	if err != nil {
+		return nil, err
+	}
+	return res.Live, nil
+}
+
 // Scan asks the daemon to run checks now; results arrive on a subscription.
 func Scan(ctx context.Context, socket string, checks []string) error {
 	_, err := call(ctx, socket, Request{Op: OpScan, Checks: checks})
@@ -201,13 +277,16 @@ type Monitor interface {
 	State(p Peer) map[string]store.CheckState
 	Subscribe(p Peer) (events <-chan Event, cancel func())
 	Scan(p Peer, checks []string) error
+	Recent() []Live
 }
 
 // Server answers requests on a listener. Authorize decides who may call and
-// says who they are; Run collects the batch for a home folder.
+// says who they are; Run collects the batch for a home folder; Access says
+// what the daemon can read.
 type Server struct {
 	Authorize func(conn *net.UnixConn) (Peer, error)
 	Run       func(ctx context.Context, home string, keys ...string) (map[string]string, error)
+	Access    func() Access
 	Monitor   Monitor
 	Log       func(format string, args ...any)
 
@@ -255,6 +334,14 @@ func (s *Server) handle(conn *net.UnixConn) {
 		return
 	}
 
+	if req.Op == OpAccess {
+		var a Access
+		if s.Access != nil {
+			a = s.Access()
+		}
+		reply(Response{Access: &a})
+		return
+	}
 	if req.Op != OpCollect && s.Monitor == nil {
 		reply(Response{Error: "unknown request"})
 		return
@@ -281,6 +368,8 @@ func (s *Server) handle(conn *net.UnixConn) {
 			return
 		}
 		reply(Response{})
+	case OpRecent:
+		reply(Response{Live: s.Monitor.Recent()})
 	case OpSubscribe:
 		s.stream(conn, enc, peer)
 	default:

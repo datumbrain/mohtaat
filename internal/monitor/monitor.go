@@ -1,7 +1,9 @@
 // Package monitor is the background half of the helper daemon: it reruns
 // the checks on a schedule for the user at the console, keeps their current
-// state on disk, streams every result to the app, and notifies about high
-// findings that were not there before. It changes nothing on the system.
+// state on disk, watches processes start, exit and connect (live.go), and
+// streams all of it to the app, with an alert for high findings that were
+// not there before. The app shows the alerts as notifications. It changes
+// nothing on the system.
 package monitor
 
 import (
@@ -44,11 +46,15 @@ type Monitor struct {
 	Console func() (User, bool)
 	// Collect runs the privileged batch for a home folder, narrowed to keys.
 	Collect func(ctx context.Context, home string, keys ...string) (map[string]string, error)
-	// Notify tells the user about something worth interrupting them for.
-	Notify func(u User, title, body string)
 	// RunChecks runs checks; audit.Scan unless a test swaps it.
 	RunChecks func(ctx context.Context, e *audit.Env, checks []audit.Check, onSection func(audit.Section)) []audit.Section
-	Log       func(format string, args ...any)
+	// Exec runs the process watcher's commands (ps, lsof, codesign); the
+	// real runner unless a test swaps it.
+	Exec audit.Runner
+	// PathOf is a process's real executable path, "" when it cannot be read;
+	// the kernel's answer unless a test swaps it.
+	PathOf func(pid int) string
+	Log    func(format string, args ...any)
 
 	signs *audit.SignCache
 	once  sync.Once
@@ -59,6 +65,23 @@ type Monitor struct {
 
 	// One scan at a time; a request that arrives during a poll waits for it.
 	scanMu sync.Mutex
+
+	live liveState
+}
+
+func (m *Monitor) init() {
+	m.once.Do(func() {
+		m.signs = audit.NewSignCache()
+		if m.RunChecks == nil {
+			m.RunChecks = audit.Scan
+		}
+		if m.Exec == nil {
+			m.Exec = audit.NewEnv("").Run
+		}
+		if m.PathOf == nil {
+			m.PathOf = pidPath
+		}
+	})
 }
 
 func (m *Monitor) logf(format string, args ...any) {
@@ -82,8 +105,10 @@ func (m *Monitor) storeFor(uid uint32) *store.Store {
 }
 
 // Run polls until ctx ends: everything at once to start, then each tier on
-// its own schedule.
+// its own schedule. The process watcher runs alongside.
 func (m *Monitor) Run(ctx context.Context) {
+	m.init()
+	go m.watch(ctx)
 	m.poll(ctx, audit.All())
 	fast := time.NewTicker(FastEvery)
 	slow := time.NewTicker(SlowEvery)
@@ -109,15 +134,10 @@ func (m *Monitor) poll(ctx context.Context, checks []audit.Check) {
 	m.run(ctx, u, checks, helper.ReasonPoll)
 }
 
-// run scans checks for u, records each result, streams it, and notifies
-// about new high findings.
+// run scans checks for u, records each result, streams it, and raises an
+// alert about new high findings.
 func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason string) {
-	m.once.Do(func() {
-		m.signs = audit.NewSignCache()
-		if m.RunChecks == nil {
-			m.RunChecks = audit.Scan
-		}
-	})
+	m.init()
 	m.scanMu.Lock()
 	defer m.scanMu.Unlock()
 
@@ -146,8 +166,8 @@ func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason 
 
 	st := m.storeFor(u.UID)
 	now := time.Now()
-	type alert struct{ check, title string }
-	var alerts []alert
+	type found struct{ id, check, title string }
+	var alerts []found
 	m.RunChecks(ctx, env, checks, func(s audit.Section) {
 		next, old, had, err := st.Record(s, env.Admin, now)
 		if err != nil {
@@ -157,19 +177,26 @@ func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason 
 		// A first look is the baseline, not news.
 		if had {
 			for _, f := range store.NewlyHigh(old.Section, next.Section) {
-				alerts = append(alerts, alert{s.Title, f.Title})
+				alerts = append(alerts, found{s.ID, s.Title, f.Title})
 			}
 		}
 	})
 
-	// One notification per scan at most, however much turned up.
-	switch {
-	case m.Notify == nil || len(alerts) == 0:
-	case len(alerts) == 1:
-		m.Notify(u, "Mohtaat: "+alerts[0].check, alerts[0].title)
+	// One alert per scan at most, however much turned up.
+	switch len(alerts) {
+	case 0:
+	case 1:
+		m.alert(u.UID, helper.Alert{Check: alerts[0].id, Title: alerts[0].check, Body: alerts[0].title})
 	default:
-		m.Notify(u, "Mohtaat", fmt.Sprintf("%d new high-risk findings, starting with %s", len(alerts), alerts[0].title))
+		m.alert(u.UID, helper.Alert{Check: alerts[0].id, Title: "New high-risk findings",
+			Body: fmt.Sprintf("%d new, starting with %s", len(alerts), alerts[0].title)})
 	}
+}
+
+// alert asks the app to notify the user. Nothing is shown while the app is
+// not running; the findings still carry their "new" mark when it opens.
+func (m *Monitor) alert(uid uint32, a helper.Alert) {
+	m.publish(helper.Event{Type: helper.EventAlert, Alert: &a, UID: uid})
 }
 
 // State returns the peer's current state per check.
@@ -196,7 +223,8 @@ func (m *Monitor) Scan(p helper.Peer, ids []string) error {
 // Subscribe returns the peer's events until cancel is called. A subscriber
 // too slow to keep up loses events rather than holding up the scan.
 func (m *Monitor) Subscribe(p helper.Peer) (<-chan helper.Event, func()) {
-	ch := make(chan helper.Event, 64)
+	// Room for a burst of process starts on top of a scan's results.
+	ch := make(chan helper.Event, 256)
 	m.mu.Lock()
 	if m.subs == nil {
 		m.subs = map[chan helper.Event]uint32{}
@@ -214,7 +242,7 @@ func (m *Monitor) publish(ev helper.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for ch, uid := range m.subs {
-		if uid != ev.UID {
+		if ev.UID != 0 && uid != ev.UID {
 			continue
 		}
 		select {

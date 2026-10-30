@@ -22,6 +22,9 @@ export const CHECK_ICONS: Record<string, string[]> = {
 
 export const HOME_ICON = ["m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 22V12h6v10"];
 
+// Lucide "activity": the Live page.
+export const LIVE_ICON = ["M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"];
+
 export const iconFor = (id: string): string[] => CHECK_ICONS[id] ?? [ring];
 
 // Short names for the check list, where the full titles would be cut off.

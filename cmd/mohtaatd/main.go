@@ -7,8 +7,9 @@
 //     password prompt used to, so scans stop asking for a password.
 //   - The background monitor (internal/monitor): reruns the checks on a
 //     schedule for the user at the console, keeps their current state even
-//     while the app is closed, streams results to the app, and notifies
-//     about new high-risk findings.
+//     while the app is closed, watches processes start, exit and connect,
+//     and streams all of it to the app, which turns new high-risk findings
+//     into notifications.
 //
 // Only Mohtaat itself, signed by the same team as this binary and run by a
 // member of the admin group, may call it.
@@ -20,7 +21,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"os/user"
 	"slices"
 	"strconv"
@@ -69,7 +69,6 @@ func main() {
 		Dir:     stateDir,
 		Console: consoleUser,
 		Collect: audit.CollectPrivileged,
-		Notify:  notify,
 		Log:     log.Printf,
 	}
 	go mon.Run(context.Background())
@@ -77,6 +76,7 @@ func main() {
 	s := &helper.Server{
 		Authorize: func(c *net.UnixConn) (helper.Peer, error) { return authorize(c, requirement) },
 		Run:       audit.CollectPrivileged,
+		Access:    access,
 		Monitor:   mon,
 		Log:       log.Printf,
 	}
@@ -98,20 +98,19 @@ func consoleUser() (monitor.User, bool) {
 	return monitor.User{UID: st.Uid, Name: u.Username, Home: u.HomeDir}, true
 }
 
-// notify shows a notification in the user's session. The title and body
-// come from findings (process names, paths), so they are passed to the
-// script as arguments, never spliced into it.
-func notify(u monitor.User, title, body string) {
-	cmd := exec.Command("/bin/launchctl", "asuser", strconv.FormatUint(uint64(u.UID), 10),
-		"/usr/bin/sudo", "-u", u.Name,
-		"/usr/bin/osascript",
-		"-e", "on run argv",
-		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
-		"-e", "end run",
-		title, body)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		log.Printf("notification failed: %v: %s", err, out)
+// systemTCC is the system privacy database. Root alone cannot read it; the
+// daemon needs its own Full Disk Access grant.
+const systemTCC = "/Library/Application Support/com.apple.TCC/TCC.db"
+
+// access reports what the daemon can read, so the app's setup guide can say
+// whether the daemon's Full Disk Access is in place.
+func access() helper.Access {
+	f, err := os.Open(systemTCC)
+	if err != nil {
+		return helper.Access{}
 	}
+	f.Close()
+	return helper.Access{FullDiskAccess: true}
 }
 
 // authorize admits a caller that is Mohtaat, signed by our team, and run by

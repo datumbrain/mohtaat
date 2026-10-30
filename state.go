@@ -10,12 +10,14 @@ import (
 
 // state is what the user decided, kept apart from what the checks found
 // (checks.json): findings marked as reviewed, keyed by finding ID so the mark
-// survives rescans, and whether the setup guide has been seen.
+// survives rescans, whether the setup guide has been seen, and whether
+// Mohtaat keeps running in the menu bar.
 type state struct {
-	mu        sync.Mutex
-	path      string
-	Ignored   []string `json:"ignored"`
-	Onboarded bool     `json:"onboarded"`
+	mu          sync.Mutex
+	path        string
+	Ignored     []string `json:"ignored"`
+	Onboarded   bool     `json:"onboarded"`
+	KeepRunning bool     `json:"keepRunning"`
 }
 
 func openState() *state {
@@ -68,6 +70,19 @@ func (s *state) setOnboarded() {
 	defer s.mu.Unlock()
 	s.Onboarded = true
 	s.saveLocked()
+}
+
+func (s *state) setKeepRunning(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.KeepRunning = on
+	s.saveLocked()
+}
+
+func (s *state) keepRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.KeepRunning
 }
 
 func (s *state) onboarded() bool {

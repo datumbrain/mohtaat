@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts Mohtaat hidden in the menu bar at login, so its notifications
+     reach the user while the window is closed. Copied into the app bundle at
+     Contents/Library/LaunchAgents by `make app` and registered from the app
+     with SMAppService when "Keep running in the menu bar" is on. It runs
+     once per login; quitting Mohtaat stops it until the next one. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.datumbrain.mohtaat.agent</string>
+    <key>BundleProgram</key>
+    <string>Contents/MacOS/Mohtaat</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>Mohtaat</string>
+        <string>--background</string>
+    </array>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.datumbrain.mohtaat</string>
+    </array>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>

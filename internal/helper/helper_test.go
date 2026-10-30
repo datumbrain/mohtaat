@@ -98,6 +98,8 @@ func (f *fakeMonitor) Scan(p Peer, checks []string) error {
 	return nil
 }
 
+func (f *fakeMonitor) Recent() []Live { return []Live{{Seq: 1, Kind: LiveStart, Path: "/tmp/x"}} }
+
 func TestMonitorOps(t *testing.T) {
 	path, l := listen(t)
 	mon := &fakeMonitor{events: make(chan Event, 4)}
@@ -116,10 +118,14 @@ func TestMonitorOps(t *testing.T) {
 	if err := Scan(ctx, path, []string{"network"}); err != nil || len(mon.scanned) != 1 {
 		t.Fatalf("scan = %v, %v", mon.scanned, err)
 	}
+	if live, err := Recent(ctx, path); err != nil || len(live) != 1 || live[0].Path != "/tmp/x" {
+		t.Fatalf("recent = %v, %v", live, err)
+	}
 
 	st := store.CheckState{ScannedAt: "now"}
 	mon.events <- Event{Type: EventBegin, Reason: ReasonRequest, Checks: []string{"network"}}
 	mon.events <- Event{Type: EventCheck, State: &st}
+	mon.events <- Event{Type: EventAlert, Alert: &Alert{Check: "live", Title: "t", Body: "b"}}
 	mon.events <- Event{Type: EventDone}
 	sctx, cancel := context.WithCancel(ctx)
 	var got []Event
@@ -132,7 +138,7 @@ func TestMonitorOps(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("subscribe ended with %v", err)
 	}
-	if len(got) != 3 || got[0].Reason != ReasonRequest || got[1].State == nil || got[1].State.ScannedAt != "now" {
+	if len(got) != 4 || got[0].Reason != ReasonRequest || got[1].State == nil || got[1].State.ScannedAt != "now" || got[2].Alert == nil {
 		t.Fatalf("events = %+v", got)
 	}
 }
@@ -142,9 +148,14 @@ func TestMonitorOpsWithoutMonitor(t *testing.T) {
 	s := &Server{
 		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{UID: 501}, nil },
 		Run:       func(context.Context, string, ...string) (map[string]string, error) { return nil, nil },
+		Access:    func() Access { return Access{FullDiskAccess: true} },
 	}
 	go s.Serve(l)
 	if _, err := State(context.Background(), path); err == nil {
 		t.Fatal("state answered with no monitor")
+	}
+	// Access needs no monitor.
+	if a, err := AccessOf(context.Background(), path); err != nil || !a.FullDiskAccess {
+		t.Fatalf("access = %+v, %v", a, err)
 	}
 }

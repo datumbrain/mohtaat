@@ -2,6 +2,9 @@ package main
 
 import (
 	"embed"
+	"fmt"
+	"os"
+	"slices"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -18,7 +21,30 @@ var assets embed.FS
 var appIcon []byte
 
 func main() {
-	app := NewApp()
+	if slices.Contains(os.Args[1:], uninstallArg) {
+		if err := uninstall(); err != nil {
+			fmt.Fprintln(os.Stderr, "mohtaat:", err)
+			os.Exit(1)
+		}
+		fmt.Println("mohtaat: unregistered the admin helper and the login agent")
+		return
+	}
+
+	app := NewApp(launchedHidden(os.Args[1:]))
+	theApp = app
+	setupNotifications()
+
+	// One Mohtaat at a time: opening it again brings the running one forward.
+	// Not in development, so a dev build can run beside the installed app.
+	var single *options.SingleInstanceLock
+	if version != "dev" {
+		single = &options.SingleInstanceLock{
+			UniqueId: bundleID,
+			OnSecondInstanceLaunch: func(d options.SecondInstanceData) {
+				app.secondLaunch(d.Args)
+			},
+		}
+	}
 
 	err := wails.Run(&options.App{
 		Title: "Mohtaat",
@@ -39,6 +65,9 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 242, G: 235, B: 228, A: 1},
 		OnStartup:        app.startup,
 		Bind:             []interface{}{app},
+		// Started at login, Mohtaat stays out of sight in the menu bar.
+		StartHidden:        app.hidden,
+		SingleInstanceLock: single,
 		// The window draws its own top bar (frontend/src/lib/TopBar.svelte), so
 		// the titlebar is hidden and the content runs full-height under it.
 		// macOS still owns the traffic lights and insets them itself; the top

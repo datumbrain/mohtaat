@@ -33,7 +33,7 @@ With the helper approved, it also watches in the background, for the user at the
 
 - Network connections, unsigned binaries and processes in odd places every minute; every other check every five minutes. It runs the same read-only checks as a manual scan, as root, and keeps only the privileged outputs those checks need.
 - Results are kept in `/Library/Application Support/Mohtaat/monitor/<uid>.json` (root-only) and copied into the app's `checks.json` when the app opens, then streamed to it live.
-- A high finding that was not there the scan before raises one notification (at most one per scan). The first scan is the baseline and notifies about nothing.
+- A high finding that was not there the scan before raises one notification (at most one per scan). The first scan is the baseline and notifies about nothing. The daemon sends the alert to the app, which shows it; nothing is shown while the app is not running (see [distribution.md](distribution.md)).
 - Signatures are cached by path, size and modification time, so `codesign` only runs again on binaries that changed.
 - Polling can miss a process that starts and exits within a minute. Endpoint Security, a later phase, closes that gap.
 

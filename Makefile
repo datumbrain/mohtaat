@@ -36,6 +36,15 @@ ARCH := $(word 2,$(subst /, ,$(PLATFORM)))
 HELPER       := mohtaatd
 HELPER_ID    := com.datumbrain.mohtaat.helper
 HELPER_PLIST := $(HELPER_ID).plist
+# The launch agent that starts the app hidden at login while "Keep running in
+# the menu bar" is on.
+AGENT_PLIST  := com.datumbrain.mohtaat.agent.plist
+# The app's bundle identifier, which names its preferences, caches and
+# privacy grants.
+APP_ID       := com.datumbrain.mohtaat
+
+# The installed copy `make flush` unregisters the helper through.
+FLUSH_APP ?= /Applications/$(BIN).app
 
 # Signing identity for the bundle. "-" is ad-hoc: not trusted by Gatekeeper,
 # but a *valid, consistent* signature, which is the difference between macOS
@@ -49,7 +58,7 @@ NOTARY_PROFILE ?=
 HOST := $(shell uname -s 2>/dev/null || echo Windows)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev build app package release frontend audit-cli test test-race cover fmt vet check clean
+.PHONY: help dev build app package release frontend audit-cli test test-race cover fmt vet check clean flush
 
 ## help: list the available targets
 help:
@@ -99,6 +108,8 @@ app:
 	CGO_ENABLED=1 GOOS=darwin GOARCH=$(ARCH) $(GO) build -trimpath -o $(APP_DIR)/Contents/MacOS/$(HELPER) ./cmd/$(HELPER)
 	@mkdir -p $(APP_DIR)/Contents/Library/LaunchDaemons
 	@cp build/darwin/$(HELPER_PLIST) $(APP_DIR)/Contents/Library/LaunchDaemons/
+	@mkdir -p $(APP_DIR)/Contents/Library/LaunchAgents
+	@cp build/darwin/$(AGENT_PLIST) $(APP_DIR)/Contents/Library/LaunchAgents/
 	@# Go ad-hoc signs the inner binary but nothing signs the bundle, leaving a
 	@# signature that claims resources it does not cover. macOS reads that as
 	@# corruption and refuses the app as "damaged" — the dialog where
@@ -183,6 +194,51 @@ check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	@$(MAKE) --no-print-directory vet
 	@$(MAKE) --no-print-directory test
+
+## flush: wipe Mohtaat off this Mac for a clean first run: helper, login agent, data, privacy grants (keeps the app; FORCE=1 skips the question)
+flush:
+	@$(call require_darwin,flush)
+	@if [ "$(FORCE)" != 1 ]; then \
+		echo "This unregisters Mohtaat's admin helper and login agent, deletes everything it has"; \
+		echo "stored (findings, reviewed marks, settings, the helper's monitor state) and resets"; \
+		echo "its privacy grants. The app in $(FLUSH_APP) stays. sudo will ask for your password."; \
+		printf "Continue? [y/N] "; read a; \
+		case "$$a" in y|Y) ;; *) echo "Nothing removed."; exit 1;; esac; \
+	fi
+	@# Quit it first, or it writes its files again on the way out. "Keep
+	@# running in the menu bar" only hides the window; a quit request still quits.
+	@osascript -e 'tell application id "$(APP_ID)" to quit' >/dev/null 2>&1 || true
+	@sleep 1; pkill -x $(BIN) 2>/dev/null || true
+	@# The helper and the login agent were registered with SMAppService, and
+	@# only the app that registered them can take them back. launchd stops
+	@# the helper as it goes.
+	@if [ -x "$(FLUSH_APP)/Contents/MacOS/$(BIN)" ]; then \
+		"$(FLUSH_APP)/Contents/MacOS/$(BIN)" --uninstall || echo "  could not unregister everything; check Login Items"; \
+	else \
+		echo "  no app at $(FLUSH_APP): the helper and login agent stay registered (FLUSH_APP=/path/to/Mohtaat.app)"; \
+	fi
+	@# Everything the app keeps for this user. cfprefsd caches preferences,
+	@# so they go through defaults rather than only rm.
+	@defaults delete $(APP_ID) >/dev/null 2>&1 || true
+	rm -rf "$$HOME/Library/Application Support/Mohtaat" \
+		"$$HOME/Library/Preferences/$(APP_ID).plist" \
+		"$$HOME/Library/Caches/$(APP_ID)" \
+		"$$HOME/Library/WebKit/$(APP_ID)" \
+		"$$HOME/Library/HTTPStorages/$(APP_ID)" \
+		"$$HOME/Library/Saved Application State/$(APP_ID).savedState" \
+		"$${TMPDIR:-/tmp/}$(APP_ID).lock"
+	@# The helper's monitor state and its socket belong to root.
+	sudo rm -rf "/Library/Application Support/Mohtaat" /var/run/com.datumbrain.mohtaat.sock
+	@# Full Disk Access and the other privacy grants, for the app and the
+	@# helper. A grant made by dragging mohtaatd in may be kept by path; if it
+	@# is still listed, remove it there with the minus button.
+	@sudo tccutil reset All $(APP_ID) >/dev/null 2>&1 || true
+	@sudo tccutil reset All $(HELPER_ID) >/dev/null 2>&1 || true
+	@echo
+	@echo "  Mohtaat is wiped. Still to do by hand, if you want a first run from zero:"
+	@echo "  - Notifications: macOS keeps the answer and has no command to reset it."
+	@echo "    Turn it off or on in System Settings > Notifications > Mohtaat."
+	@echo "  - Full Disk Access: remove any Mohtaat or mohtaatd entry still in the list."
 
 ## clean: remove build output
 clean:

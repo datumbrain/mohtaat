@@ -88,3 +88,49 @@ export function relTime(iso: string, now = Date.now()): string {
   if (days < 7) return `${days}d ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+// Notification permission, as notify_darwin.go reports it.
+export type NotesStatus = "notDetermined" | "denied" | "authorized" | "provisional" | "unavailable";
+
+// Where the running app is (install.go).
+export type Location = { path: string; ok: boolean; diskImage: boolean; translocated: boolean };
+
+// What the setup guide polls (app.go). helperFullDiskAccess is null while
+// the helper is not running to ask.
+export type Permissions = {
+  helper: HelperStatus;
+  fullDiskAccess: boolean;
+  helperFullDiskAccess: boolean | null;
+  notifications: NotesStatus;
+  keepRunning: boolean;
+  location: Location;
+};
+
+// Full Disk Access is needed by whichever program reads the privacy
+// databases: the helper while it is on (for the background checks and for
+// scans the app asks it to collect), the app itself only without it. macOS
+// grants it per program.
+export const fdaDone = (p: { helper: string; fullDiskAccess: boolean; helperFullDiskAccess?: boolean | null }) =>
+  p.helper === "enabled" ? p.helperFullDiskAccess === true : p.fullDiskAccess;
+
+// One thing the process watcher saw (internal/helper Live).
+export type LiveEvent = {
+  seq: number;
+  at: string;
+  kind: "start" | "exit" | "connect";
+  pid: number;
+  ppid?: number;
+  parent?: string;
+  user: string;
+  path: string;
+  args?: string;
+  signer?: string;
+  remote?: string;
+  listen?: boolean;
+  severity: Severity;
+  reasons?: string[] | null;
+};
+
+// Flagged live activity: a start or connection worth a look. Exits only
+// repeat what their start said.
+export const liveFlagged = (e: LiveEvent) => e.kind !== "exit" && (e.severity === "high" || e.severity === "medium");
