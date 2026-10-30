@@ -19,6 +19,8 @@
   // Checks still waiting in the scan that is running, if any.
   export let pending: Set<string> = new Set();
   export let helper: HelperStatus = "unavailable";
+  // Whether an approved helper answers.
+  export let helperRunning = false;
   export let fda = false;
   export let notes: NotesStatus = "unavailable";
   // Release tag shown in the footer; empty until the backend answers.
@@ -43,6 +45,8 @@
     notRegistered: "off",
     unavailable: "off",
   };
+  $: helperOn = helper === "enabled" && helperRunning;
+  $: helperText = helper === "enabled" && !helperRunning ? "stopped" : helperLabel[helper];
 
   // Lucide "key-round" and "hard-drive": the two permissions as icons for the
   // collapsed rail.
@@ -120,13 +124,13 @@
 
   <div class="perms">
     <h2 class="label">Permissions</h2>
-    <button class="row perm" on:click={() => dispatch("setup", 1)} title={expanded ? "" : `Admin helper: ${helperLabel[helper]}`}>
+    <button class="row perm" on:click={() => dispatch("setup", 1)} title={expanded ? "" : `Admin helper: ${helperText}`}>
       <span class="icon">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">{#each KEY_ICON as d}<path {d} />{/each}</svg>
-        <span class="mark" class:ok={helper === "enabled"} aria-hidden="true"></span>
+        <span class="mark" class:ok={helperOn} aria-hidden="true"></span>
       </span>
       <span class="name">Admin helper</span>
-      <span class="pill" class:on={helper === "enabled"}>{helperLabel[helper]}</span>
+      <span class="pill" class:on={helperOn} class:warn={helper === "enabled" && !helperRunning}>{helperText}</span>
     </button>
     <button class="row perm" on:click={() => dispatch("setup", 2)} title={expanded ? "" : `Full Disk Access: ${fda ? "on" : "off"}`}>
       <span class="icon">
@@ -264,6 +268,7 @@
     padding: 1px 6px; border-radius: 4px; color: var(--ink-soft); background: var(--rule);
   }
   .pill.on { color: var(--keep); background: var(--keep-bg); }
+  .pill.warn { color: var(--copy); background: var(--copy-bg); }
 
   .foot {
     flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px var(--gutter) 10px;

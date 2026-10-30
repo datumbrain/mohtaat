@@ -44,14 +44,19 @@ func bundlePath() string {
 }
 
 func whereAmI() Location {
-	app := bundlePath()
+	home, _ := os.UserHomeDir()
+	return classify(bundlePath(), home, version == "dev")
+}
+
+// classify says whether a bundle at app is somewhere it can stay. Anything
+// outside a bundle (go run, tests) and development builds count as fine.
+func classify(app, home string, dev bool) Location {
 	loc := Location{
 		Path:         app,
 		DiskImage:    strings.HasPrefix(app, "/Volumes/"),
 		Translocated: strings.Contains(app, "/AppTranslocation/"),
 	}
-	home, _ := os.UserHomeDir()
-	loc.OK = version == "dev" || app == "" ||
+	loc.OK = dev || app == "" ||
 		strings.HasPrefix(app, "/Applications/") ||
 		(home != "" && strings.HasPrefix(app, filepath.Join(home, "Applications")+"/"))
 	return loc
@@ -60,8 +65,9 @@ func whereAmI() Location {
 // InstallLocation reports where Mohtaat is running from.
 func (a *App) InstallLocation() Location { return whereAmI() }
 
-// MoveToApplications copies Mohtaat into /Applications, replacing an older
-// copy there, then quits and opens the copy.
+// MoveToApplications copies Mohtaat into /Applications (or ~/Applications
+// when /Applications is not writable, as for a standard user), replacing an
+// older copy there, then quits and opens the copy.
 func (a *App) MoveToApplications() error {
 	loc := whereAmI()
 	if loc.Path == "" {
@@ -70,19 +76,12 @@ func (a *App) MoveToApplications() error {
 	if loc.OK {
 		return nil
 	}
-	dest := filepath.Join("/Applications", filepath.Base(loc.Path))
-	tmp := filepath.Join("/Applications", "."+filepath.Base(loc.Path)+".new")
-	_ = os.RemoveAll(tmp)
-	// ditto keeps the bundle's signature, symlinks and extended attributes.
-	if out, err := exec.Command("ditto", loc.Path, tmp).CombinedOutput(); err != nil {
-		_ = os.RemoveAll(tmp)
-		return fmt.Errorf("could not copy Mohtaat into Applications (%s). Drag it there in Finder instead", strings.TrimSpace(string(out)))
+	dirs := []string{"/Applications"}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, "Applications"))
 	}
-	if err := os.RemoveAll(dest); err != nil {
-		_ = os.RemoveAll(tmp)
-		return fmt.Errorf("could not replace the copy in Applications: %w", err)
-	}
-	if err := os.Rename(tmp, dest); err != nil {
+	dest, err := moveBundle(loc.Path, dirs)
+	if err != nil {
 		return err
 	}
 	// Only one Mohtaat runs at a time, so the copy opens once this one has
@@ -93,4 +92,50 @@ func (a *App) MoveToApplications() error {
 	}
 	runtime.Quit(a.ctx)
 	return nil
+}
+
+// moveBundle copies the bundle at src into the first of dirs it can write
+// to and returns where it went. An older copy already there is replaced only
+// once the new one is complete, so a failure part way leaves it as it was.
+func moveBundle(src string, dirs []string) (string, error) {
+	name := filepath.Base(src)
+	var errs []string
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		dest := filepath.Join(dir, name)
+		tmp := filepath.Join(dir, "."+name+".new")
+		old := filepath.Join(dir, "."+name+".old")
+		_ = os.RemoveAll(tmp)
+		// ditto keeps the bundle's signature, symlinks and extended
+		// attributes.
+		if out, err := exec.Command("ditto", src, tmp).CombinedOutput(); err != nil {
+			_ = os.RemoveAll(tmp)
+			errs = append(errs, dir+": "+strings.TrimSpace(string(out)))
+			continue
+		}
+		_ = os.RemoveAll(old)
+		hadOld := false
+		if _, err := os.Lstat(dest); err == nil {
+			if err := os.Rename(dest, old); err != nil {
+				_ = os.RemoveAll(tmp)
+				errs = append(errs, dir+": could not move the older copy aside: "+err.Error())
+				continue
+			}
+			hadOld = true
+		}
+		if err := os.Rename(tmp, dest); err != nil {
+			if hadOld {
+				_ = os.Rename(old, dest)
+			}
+			_ = os.RemoveAll(tmp)
+			errs = append(errs, dir+": "+err.Error())
+			continue
+		}
+		_ = os.RemoveAll(old)
+		return dest, nil
+	}
+	return "", fmt.Errorf("could not copy Mohtaat into Applications (%s). Drag it there in Finder instead", strings.Join(errs, "; "))
 }

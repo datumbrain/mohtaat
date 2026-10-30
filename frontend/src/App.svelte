@@ -20,7 +20,8 @@
   import Overview from "./lib/Overview.svelte";
   import Setup from "./lib/Setup.svelte";
   import TopBar from "./lib/TopBar.svelte";
-  import { fdaDone, liveFlagged, type CheckState, type HelperStatus, type LiveEvent, type NotesStatus, type SectionInfo } from "./lib/audit";
+  import { liveFlagged, type CheckState, type HelperProblem, type HelperStatus, type LiveEvent, type NotesStatus, type SectionInfo } from "./lib/audit";
+  import { fdaDone } from "./lib/setup";
 
   // The overview of every check, live activity, or one check's own page (id
   // is the check's id there).
@@ -99,6 +100,9 @@
   let ignored = new Set<string>();
   let version = "";
   let helper: HelperStatus = "unavailable";
+  // Approved but not answering, and why (perms.go).
+  let helperRunning = false;
+  let helperProblem: HelperProblem = "";
   let fda = false;
   let notes: NotesStatus = "unavailable";
 
@@ -184,6 +188,8 @@
     const cur = await Current();
     states = (cur.checks ?? {}) as Record<string, CheckState>;
     helper = cur.helper as HelperStatus;
+    helperRunning = cur.helperRunning;
+    helperProblem = cur.helperProblem as HelperProblem;
     fda = fdaDone(cur);
     notes = cur.notifications as NotesStatus;
     monitoring = cur.monitoring;
@@ -287,7 +293,13 @@
   <Setup
     step={setupStep}
     on:finish={finishSetup}
-    on:perms={(e) => { helper = e.detail.helper; fda = fdaDone(e.detail); notes = e.detail.notifications; }}
+    on:perms={(e) => {
+      helper = e.detail.helper;
+      helperRunning = e.detail.helperRunning;
+      helperProblem = e.detail.helperProblem;
+      fda = fdaDone(e.detail);
+      notes = e.detail.notifications;
+    }}
   />
 {/if}
 
@@ -308,6 +320,7 @@
   {states}
   {ignored}
   {helper}
+  {helperRunning}
   {fda}
   {notes}
   {liveUnseen}
@@ -329,6 +342,7 @@
         events={live}
         {monitoring}
         {helper}
+        {helperProblem}
         on:setup={(e) => (setupStep = e.detail)}
         on:reveal={reveal}
       />

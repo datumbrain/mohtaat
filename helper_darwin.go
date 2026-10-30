@@ -60,42 +60,19 @@ static void openLoginItems(void) {
 import "C"
 
 import (
+	"context"
 	"errors"
-	"os"
 	"path/filepath"
+	"time"
 	"unsafe"
 
 	"mohtaat/internal/helper"
 )
 
-// Helper states, as the frontend sees them.
-const (
-	helperNotRegistered    = "notRegistered"
-	helperRequiresApproval = "requiresApproval"
-	helperEnabled          = "enabled"
-	// No bundle to register from (wails dev) or macOS older than 13.
-	helperUnavailable = "unavailable"
-)
-
 func helperStatus() string {
-	switch C.helperStatus() {
-	case 0:
-		return helperNotRegistered
-	case 1:
-		return helperEnabled
-	case 2:
-		return helperRequiresApproval
-	case 3:
-		// SMAppServiceStatusNotFound. Recent macOS reports a service that was
-		// never registered (or was removed) this way too, not only one
-		// missing from the bundle, so the bundle decides which it is.
-		if app := bundlePath(); app != "" {
-			if _, err := os.Stat(filepath.Join(app, "Contents", "Library", "LaunchDaemons", helper.PlistName)); err == nil {
-				return helperNotRegistered
-			}
-		}
-	}
-	return helperUnavailable
+	app := bundlePath()
+	plist := app != "" && fileExists(filepath.Join(app, "Contents", "Library", "LaunchDaemons", helper.PlistName))
+	return serviceState(int(C.helperStatus()), plist)
 }
 
 func cErr(p *C.char) error {
@@ -122,6 +99,15 @@ func (a *App) InstallHelper() (string, error) {
 // RemoveHelper unregisters the admin helper; admin checks go back to asking
 // for a password.
 func (a *App) RemoveHelper() error { return removeHelper() }
+
+// RestartHelper asks the helper to exit; launchd starts it again at once.
+// macOS applies a Full Disk Access grant to a program when it starts, so a
+// helper that was running when it was granted does not see it until then.
+func (a *App) RestartHelper() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return helper.Restart(ctx, helper.SocketPath)
+}
 
 func removeHelper() error { return cErr(C.unregisterHelper()) }
 

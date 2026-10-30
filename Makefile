@@ -58,7 +58,7 @@ NOTARY_PROFILE ?=
 HOST := $(shell uname -s 2>/dev/null || echo Windows)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev build app package release frontend audit-cli test test-race cover fmt vet check clean flush
+.PHONY: help dev build app package release frontend audit-cli test test-race cover fmt vet check clean flush test-frontend
 
 ## help: list the available targets
 help:
@@ -171,6 +171,10 @@ audit-cli:
 test: frontend
 	$(GO) test ./...
 
+## test-frontend: type-check the frontend and run its tests (Vitest: the setup guide's logic and components)
+test-frontend: frontend
+	cd frontend && npm run check && npm test
+
 ## test-race: tests with the race detector
 test-race: frontend
 	$(GO) test -race ./...
@@ -189,11 +193,12 @@ fmt:
 vet: frontend
 	$(GO) vet ./...
 
-## check: fmt verification, vet, and tests
+## check: fmt verification, vet, and the Go and frontend tests
 check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	@$(MAKE) --no-print-directory vet
 	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory test-frontend
 
 ## flush: wipe Mohtaat off this Mac for a clean first run: helper, login agent, data, privacy grants (keeps the app; FORCE=1 skips the question)
 flush:

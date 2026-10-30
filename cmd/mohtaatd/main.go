@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strconv"
 	"syscall"
+	"time"
 
 	"mohtaat/internal/audit"
 	"mohtaat/internal/helper"
@@ -73,10 +74,21 @@ func main() {
 	}
 	go mon.Run(context.Background())
 
+	// Updating Mohtaat.app replaces this binary, but a running daemon would
+	// carry on with the old code until the next reboot. Exit instead, and
+	// launchd starts the new one.
+	if exe, err := os.Executable(); err == nil {
+		go exitOnUpdate(exe, 30*time.Second, func() {
+			log.Printf("%s changed; exiting so launchd starts the new one", exe)
+			os.Exit(0)
+		})
+	}
+
 	s := &helper.Server{
 		Authorize: func(c *net.UnixConn) (helper.Peer, error) { return authorize(c, requirement) },
 		Run:       audit.CollectPrivileged,
 		Access:    access,
+		Restart:   restart,
 		Monitor:   mon,
 		Log:       log.Printf,
 	}
@@ -96,6 +108,35 @@ func consoleUser() (monitor.User, bool) {
 		return monitor.User{}, false
 	}
 	return monitor.User{UID: st.Uid, Name: u.Username, Home: u.HomeDir}, true
+}
+
+// exitOnUpdate calls changed once the file at path is replaced, rewritten
+// or removed, looking every interval.
+func exitOnUpdate(path string, every time.Duration, changed func()) {
+	was, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for range t.C {
+		now, err := os.Stat(path)
+		if err != nil || !os.SameFile(was, now) || !now.ModTime().Equal(was.ModTime()) || now.Size() != was.Size() {
+			changed()
+			return
+		}
+	}
+}
+
+// restart exits once the answer has gone out; launchd (KeepAlive) starts
+// the daemon again. It is how a Full Disk Access grant made while the
+// daemon was running takes effect.
+func restart() {
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		log.Printf("exiting to restart")
+		os.Exit(0)
+	}()
 }
 
 // systemTCC is the system privacy database. Root alone cannot read it; the

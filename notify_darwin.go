@@ -94,28 +94,7 @@ import (
 	"unsafe"
 )
 
-// Notification permission, as the frontend sees it.
-const (
-	notesNotAsked    = "notDetermined"
-	notesDenied      = "denied"
-	notesAllowed     = "authorized"
-	notesUnavailable = "unavailable"
-	notesProvisional = "provisional"
-)
-
-func notificationStatus() string {
-	switch C.notificationStatus() {
-	case 0:
-		return notesNotAsked
-	case 1:
-		return notesDenied
-	case 2:
-		return notesAllowed
-	case 3, 4:
-		return notesProvisional
-	}
-	return notesUnavailable
-}
+func notificationStatus() string { return notesState(int(C.notificationStatus())) }
 
 func setupNotifications() { C.setupNotifications() }
 

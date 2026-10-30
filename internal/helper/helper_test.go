@@ -6,7 +6,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"mohtaat/internal/store"
 )
@@ -157,5 +159,51 @@ func TestMonitorOpsWithoutMonitor(t *testing.T) {
 	// Access needs no monitor.
 	if a, err := AccessOf(context.Background(), path); err != nil || !a.FullDiskAccess {
 		t.Fatalf("access = %+v, %v", a, err)
+	}
+	// Restart is refused when the daemon has no way to restart.
+	if err := Restart(context.Background(), path); err == nil {
+		t.Fatal("restart answered without a Restart hook")
+	}
+}
+
+func TestRestart(t *testing.T) {
+	path, l := listen(t)
+	restarted := make(chan uint32, 1)
+	s := &Server{
+		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{UID: 501}, nil },
+		Run:       func(context.Context, string, ...string) (map[string]string, error) { return nil, nil },
+	}
+	s.Restart = func() { restarted <- 501 }
+	go s.Serve(l)
+
+	// The caller hears back before the daemon goes.
+	if err := Restart(context.Background(), path); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Restart hook never ran")
+	}
+}
+
+func TestRefusedCallerCannotRestart(t *testing.T) {
+	path, l := listen(t)
+	ran := false
+	s := &Server{
+		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{}, errors.New("uid 502 is not an administrator") },
+		Run:       func(context.Context, string, ...string) (map[string]string, error) { return nil, nil },
+		Restart:   func() { ran = true },
+	}
+	go s.Serve(l)
+	err := Restart(context.Background(), path)
+	if err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("refused caller: %v", err)
+	}
+	if _, err := AccessOf(context.Background(), path); err == nil {
+		t.Fatal("refused caller was told what the daemon can read")
+	}
+	if ran {
+		t.Fatal("a refused caller restarted the daemon")
 	}
 }

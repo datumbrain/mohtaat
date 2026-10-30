@@ -146,7 +146,9 @@ static int agentStatus(void) {
 static char *setAgent(int on) {
     if (@available(macOS 13.0, *)) {
         SMAppService *svc = [SMAppService agentServiceWithPlistName:agentPlist];
-        if (on && svc.status == SMAppServiceStatusEnabled) return NULL;
+        // Switched off in Login Items: that was the user's call, and
+        // registering again would only nag them with another notice.
+        if (on && (svc.status == SMAppServiceStatusEnabled || svc.status == SMAppServiceStatusRequiresApproval)) return NULL;
         NSError *err = nil;
         BOOL ok = on ? [svc registerAndReturnError:&err] : [svc unregisterAndReturnError:&err];
         if (!ok && err) return strdup(err.localizedDescription.UTF8String);
@@ -159,8 +161,19 @@ import "C"
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 )
+
+// agentPlistName is the login agent's plist in Contents/Library/LaunchAgents.
+const agentPlistName = "com.datumbrain.mohtaat.agent.plist"
+
+// loginItemStatus says whether the login agent is registered and allowed.
+func loginItemStatus() string {
+	app := bundlePath()
+	plist := app != "" && fileExists(filepath.Join(app, "Contents", "Library", "LaunchAgents", agentPlistName))
+	return serviceState(int(C.agentStatus()), plist)
+}
 
 // backgroundArg is what the launch agent starts Mohtaat with.
 const backgroundArg = "--background"
@@ -176,11 +189,17 @@ func launchedHidden(args []string) bool { return slices.Contains(args, backgroun
 // uninstall unregisters the login agent and the admin helper. launchd stops
 // the helper on the way.
 func uninstall() error {
-	agentErr := cErr(C.setAgent(0))
-	if C.agentStatus() != 1 {
-		agentErr = nil
+	return errors.Join(unregisterAgent(), removeHelper())
+}
+
+// unregisterAgent removes the login agent. Removing one that is not
+// registered is not an error worth showing.
+func unregisterAgent() error {
+	switch loginItemStatus() {
+	case serviceNotRegistered, serviceUnavailable:
+		return nil
 	}
-	return errors.Join(agentErr, removeHelper())
+	return cErr(C.setAgent(0))
 }
 
 func installBackground(on, hidden bool) { C.installBackground(cBool(on), cBool(hidden)) }
@@ -198,9 +217,8 @@ func cBool(b bool) C.int {
 // icon, hiding on close, and starting at login.
 func applyKeepRunning(on bool) error {
 	C.setKeepRunning(cBool(on))
-	// Unregistering what was never registered is not an error worth showing.
-	if !on && C.agentStatus() != 1 {
-		return nil
+	if !on {
+		return unregisterAgent()
 	}
-	return cErr(C.setAgent(cBool(on)))
+	return cErr(C.setAgent(1))
 }

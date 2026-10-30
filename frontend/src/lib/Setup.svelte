@@ -9,15 +9,18 @@
     Permissions,
     RemoveHelper,
     RequestNotifications,
+    RestartHelper,
     RevealApp,
     RevealHelper,
     SetKeepRunning,
   } from "../../wailsjs/go/main/App";
   import Monogram from "./Monogram.svelte";
-  import { fdaDone, type Permissions as Perms } from "./audit";
+  import type { Permissions as Perms } from "./audit";
+  import { LAST_STEP, STEP, fdaFor, fdaStep, helperStep, loginView, notesStep, problemText, stepView } from "./setup";
 
   // Opened at a step: 0 intro, 1 admin helper, 2 Full Disk Access,
   // 3 notifications, 4 first scan. Every permission step can be skipped.
+  // What each step shows and offers is worked out in setup.ts.
   export let step = 0;
 
   // finish fires once, however the guide is left; scan says whether to scan
@@ -25,35 +28,54 @@
   // with what the guide sees.
   const dispatch = createEventDispatcher<{ finish: { scan: boolean }; perms: Perms }>();
 
-  const LAST = 4;
   let p: Perms = {
     helper: "unavailable",
+    helperRunning: false,
+    helperProblem: "",
+    helperError: "",
     fullDiskAccess: false,
     helperFullDiskAccess: null,
     notifications: "unavailable",
     keepRunning: false,
+    loginItem: "unavailable",
     location: { path: "", ok: true, diskImage: false, translocated: false },
   };
+  // Nothing is offered until the first answer, so the placeholder above never
+  // shows as "not available".
+  let loaded = false;
   let busy = false;
   let error = "";
   let scanNow = true;
+  // A restarted helper is gone for a few seconds; until then that is not a
+  // problem worth showing.
+  let restartingUntil = 0;
+  let now = Date.now();
 
+  // One question at a time: asking the helper can take a moment, and polls
+  // must not pile up behind a slow one.
+  let polling = false;
   async function poll() {
+    if (polling) return;
+    polling = true;
     try {
       p = (await Permissions()) as Perms;
+      loaded = true;
+      now = Date.now();
       dispatch("perms", p);
     } catch {
       // Keep the last answer; the next poll tries again.
+    } finally {
+      polling = false;
     }
   }
 
-  // Granting happens in System Settings, outside the app, so the permission
-  // steps look again every two seconds and turn green on their own.
+  // Granting happens in System Settings, outside the app, so the guide looks
+  // again every two seconds and each step turns green on its own.
   let timer: ReturnType<typeof setInterval> | undefined;
-  $: polling = step < LAST;
+  $: watching = step < LAST_STEP;
   $: {
     clearInterval(timer);
-    timer = polling ? setInterval(poll, 2000) : undefined;
+    timer = watching ? setInterval(poll, 2000) : undefined;
   }
   onMount(poll);
   onDestroy(() => clearInterval(timer));
@@ -71,53 +93,37 @@
     }
   }
 
-  const install = () => attempt(() => InstallHelper());
-  const remove = () => attempt(() => RemoveHelper());
-  // Quits and reopens from Applications on success.
-  const move = () => attempt(() => MoveToApplications());
-  const allowNotes = () => attempt(() => RequestNotifications());
-  const keepRunning = (on: boolean) => attempt(() => SetKeepRunning(on));
-
-  // The program that needs Full Disk Access: the helper while it is on.
-  $: fdaForHelper = p.helper === "enabled";
-  // Opens the Full Disk Access list and, beside it, a Finder window on what
-  // has to be dragged into it.
-  const openFda = () =>
-    attempt(async () => {
-      await OpenFullDiskAccess();
-      await (fdaForHelper ? RevealHelper() : RevealApp());
-    });
-
   function go(to: number) {
     error = "";
     step = to;
   }
 
-  $: fda = fdaDone(p);
-  $: notesOn = p.notifications === "authorized" || p.notifications === "provisional";
-  // Whether anything on the step was set up, which turns "Skip for now" into
-  // "Continue". The notifications step has two choices; either one counts.
-  $: stepDone = step === 1 ? p.helper === "enabled" : step === 2 ? fda : step === 3 ? notesOn || p.keepRunning : true;
+  // Opens the Full Disk Access list and, beside it, a Finder window on the
+  // program to drag into it.
+  const openFda = () =>
+    attempt(async () => {
+      await OpenFullDiskAccess();
+      await (fdaFor(p) === "helper" ? RevealHelper() : RevealApp());
+    });
+  const restartHelper = () =>
+    attempt(async () => {
+      await RestartHelper();
+      restartingUntil = Date.now() + 20_000;
+    });
 
-  const helperText: Record<Perms["helper"], string> = {
-    enabled: "On",
-    requiresApproval: "Waiting for approval",
-    notRegistered: "Not installed",
-    unavailable: "Not available here",
-  };
-  const notesText: Record<Perms["notifications"], string> = {
-    authorized: "Allowed",
-    provisional: "Allowed quietly",
-    denied: "Off",
-    notDetermined: "Not asked yet",
-    unavailable: "Not available here",
-  };
+  $: restarting = now < restartingUntil && !p.helperRunning;
+  $: welcome = stepView(STEP.welcome, p);
+  $: helperV = helperStep(p);
+  $: fdaV = fdaStep(p);
+  $: notesV = notesStep(p);
+  $: login = loginView(p);
+  $: stepDone = loaded && stepView(step, p).done;
 </script>
 
 <div class="setup">
   <div class="drag" style="--wails-draggable:drag"></div>
   <div class="body">
-    {#if step === 0}
+    {#if step === STEP.welcome}
       <div class="page hero">
         <Monogram class="mark" />
         <h1>Know what's running<br />on your Mac.</h1>
@@ -130,8 +136,8 @@
           <div><b>Offline</b><span>Nothing leaves this Mac</span></div>
           <div><b>No telemetry</b><span>No accounts, no tracking</span></div>
         </div>
-        {#if !p.location.ok}
-          <div class="perm move">
+        {#if loaded && welcome.actions.includes("move")}
+          <div class="perm move" data-testid="move">
             <b>Move Mohtaat to Applications first</b>
             <p>
               {#if p.location.diskImage}
@@ -145,18 +151,18 @@
               copy goes away.
             </p>
             <p class="act">
-              <button class="btn primary" disabled={busy} on:click={move}>Move to Applications</button>
+              <button class="btn primary" disabled={busy} on:click={() => attempt(() => MoveToApplications())}>Move to Applications</button>
               <span class="faint">Mohtaat reopens from there.</span>
             </p>
           </div>
         {/if}
-        {#if error && step === 0}<p class="err">{error}</p>{/if}
+        {#if error}<p class="err" role="alert">{error}</p>{/if}
         <p class="hint">Three optional permissions follow. Each can be skipped and set up later from the sidebar.</p>
       </div>
-    {:else if step === 1}
+    {:else if step === STEP.helper}
       <div class="page">
         <p class="kicker">Step 1 of 4</p>
-        <h2>Admin helper <span class="st" class:on={p.helper === "enabled"}>{helperText[p.helper]}</span></h2>
+        <h2>Admin helper {#if loaded}<span class="st {helperV.tone}" data-testid="status">{helperV.status}</span>{/if}</h2>
         <p class="lead">
           A small helper that runs the checks as administrator, so they never ask for your password, and
           keeps watching in the background. You approve it once in System Settings.
@@ -179,129 +185,159 @@
             Datum Brain, run by an administrator.
           </p>
         </div>
-        {#if p.helper === "enabled"}
-          <p class="act">
-            <span class="ok">Installed and approved.</span>
-            <button class="lnk" on:click={remove}>Remove helper</button>
-          </p>
-        {:else if !p.location.ok}
-          <p class="act faint">
-            Move Mohtaat to Applications first; the helper runs from there.
-            <button class="lnk" on:click={() => go(0)}>Back to the start</button>
-          </p>
-        {:else if p.helper === "requiresApproval"}
-          <p class="act">
-            <span>Turn on <b>Mohtaat</b> under <i>Allow in the Background</i> in Login Items. This step turns green on its own.</span>
-            <button class="lnk" on:click={() => OpenLoginItems()}>Open Login Items</button>
-          </p>
-        {:else if p.helper === "notRegistered"}
-          <p class="act">
-            <button class="btn primary" disabled={busy} on:click={install}><span class="swap"><span aria-hidden={!busy}>Installing…</span><span aria-hidden={busy}>Install helper</span></span></button>
-            <span class="faint">Opens System Settings to approve it.</span>
-          </p>
-        {:else}
-          <p class="act faint">
-            The helper ships inside the installed app and needs macOS 13 or later. Without it, admin checks are
-            skipped; any check's page can still run them once with your password.
-          </p>
+        {#if loaded}
+          {#if helperV.done}
+            <p class="act">
+              <span class="ok">Installed, approved and running.</span>
+              <button class="lnk" disabled={busy} on:click={() => attempt(() => RemoveHelper())}>Remove helper</button>
+            </p>
+          {:else if p.helper === "enabled"}
+            <div class="problem" role="status">
+              <p>{problemText[p.helperProblem || "notRunning"]}</p>
+              {#if p.helperError}<p class="detail">{p.helperError}</p>{/if}
+              <p class="act">
+                <button class="btn" disabled={busy} on:click={() => attempt(() => RemoveHelper())}>Remove helper</button>
+                <button class="lnk" on:click={() => OpenLoginItems()}>Open Login Items</button>
+              </p>
+            </div>
+          {:else if helperV.actions.includes("toWelcome")}
+            <p class="act faint">
+              Move Mohtaat to Applications first; the helper runs from there.
+              <button class="lnk" on:click={() => go(STEP.welcome)}>Back to the start</button>
+            </p>
+          {:else if helperV.actions.includes("approve")}
+            <p class="act">
+              <span>Turn on <b>Mohtaat</b> under <i>Allow in the Background</i> in Login Items. This step turns green on its own.</span>
+              <button class="lnk" on:click={() => OpenLoginItems()}>Open Login Items</button>
+            </p>
+          {:else if helperV.actions.includes("install")}
+            <p class="act">
+              <button class="btn primary" disabled={busy} on:click={() => attempt(() => InstallHelper())}><span class="swap"><span aria-hidden={!busy}>Installing…</span><span aria-hidden={busy}>Install helper</span></span></button>
+              <span class="faint">Opens System Settings to approve it.</span>
+            </p>
+          {:else}
+            <p class="act faint">{helperV.blocked}</p>
+          {/if}
         {/if}
-        {#if error}<p class="err">{error}</p>{/if}
+        {#if error}<p class="err" role="alert">{error}</p>{/if}
       </div>
-    {:else if step === 2}
+    {:else if step === STEP.fda}
       <div class="page">
         <p class="kicker">Step 2 of 4</p>
-        <h2>Full Disk Access <span class="st" class:on={fda}>{fda ? "Granted" : "Not granted"}</span></h2>
+        <h2>Full Disk Access {#if loaded}<span class="st {restarting ? 'off' : fdaV.tone}" data-testid="status">{restarting ? "Restarting the helper…" : fdaV.status}</span>{/if}</h2>
         <p class="lead">
           Lets Mohtaat read the privacy database, to list which apps can record your screen, watch your
           keyboard or control other apps.
-          {#if fdaForHelper}
+          {#if fdaFor(p) === "helper"}
             The admin helper reads it, so the helper is what needs access; the app itself does not.
           {:else}
             Without the admin helper, the app reads it itself, so the app needs access. Once the helper is on,
             the helper needs it instead.
           {/if}
         </p>
-        <div class="grants">
-          <div class="grant">
-            {#if fdaForHelper}
-              <span class="gname"><b class="mono">mohtaatd</b><span class="faint">The admin helper, inside Mohtaat.app</span></span>
-              {#if p.helperFullDiskAccess === null}
-                <span class="st">Asking…</span>
+        {#if loaded}
+          <div class="grants">
+            <div class="grant">
+              {#if fdaFor(p) === "helper"}
+                <span class="gname"><b class="mono">mohtaatd</b><span class="faint">The admin helper, inside Mohtaat.app</span></span>
               {:else}
-                <span class="st" class:on={p.helperFullDiskAccess}>{p.helperFullDiskAccess ? "Granted" : "Not granted"}</span>
+                <span class="gname"><b>Mohtaat</b><span class="faint">The app</span></span>
               {/if}
-            {:else}
-              <span class="gname"><b>Mohtaat</b><span class="faint">The app</span></span>
-              <span class="st" class:on={p.fullDiskAccess}>{p.fullDiskAccess ? "Granted" : "Not granted"}</span>
-            {/if}
+              <span class="st {fdaV.done ? 'on' : 'off'}">{fdaV.done ? "Granted" : fdaV.actions.includes("toHelper") ? "Unknown" : "Not granted"}</span>
+            </div>
           </div>
-        </div>
-        {#if !fda}
-          <div class="perm">
-            <b>How</b>
-            <ol class="steps">
-              <li>Press <b>Open settings</b>. System Settings opens on Full Disk Access, with a Finder window beside it.</li>
-              {#if fdaForHelper}
-                <li>
-                  Drag <code>mohtaatd</code> from Finder into the list. macOS only lists programs that were added
-                  to it. Make sure its switch is on.
-                </li>
-              {:else}
-                <li>
-                  Drag <b>Mohtaat</b> from Finder into the list, or press <b>+</b> and pick it in Applications. macOS
-                  only lists apps that were added to it. Make sure its switch is on.
-                </li>
-                <li>If macOS offers to quit and reopen Mohtaat, <b>Later</b> is fine.</li>
-              {/if}
-            </ol>
-          </div>
-        {/if}
-        <p class="act">
-          {#if fda}
-            <span class="ok">Granted.</span>
+          {#if restarting}
+            <p class="act faint">The helper is starting again. This step turns green once it has access.</p>
+          {:else if fdaV.actions.includes("toHelper")}
+            <div class="problem" role="status">
+              <p>The helper isn't answering, so it can't say whether it has access. Sort that out on the helper step first.</p>
+              <p class="act"><button class="btn" on:click={() => go(STEP.helper)}>Go to the helper step</button></p>
+            </div>
+          {:else if fdaV.done}
+            <p class="act"><span class="ok">Granted.</span></p>
           {:else}
-            <button class="btn primary" disabled={busy} on:click={openFda}>Open settings</button>
-            <span class="faint">This step turns green on its own once granted.</span>
+            <div class="perm">
+              <b>How</b>
+              <ol class="steps">
+                <li>Press <b>Open settings</b>. System Settings opens on Full Disk Access, with a Finder window beside it.</li>
+                {#if fdaFor(p) === "helper"}
+                  <li>
+                    Drag <code>mohtaatd</code> from Finder into the list. macOS only lists programs that were added
+                    to it. Make sure its switch is on.
+                  </li>
+                {:else}
+                  <li>
+                    Drag <b>Mohtaat</b> from Finder into the list, or press <b>+</b> and pick it in Applications.
+                    macOS only lists apps that were added to it. Make sure its switch is on.
+                  </li>
+                  <li>If macOS offers to quit and reopen Mohtaat, <b>Later</b> is fine.</li>
+                {/if}
+              </ol>
+            </div>
+            <p class="act">
+              <button class="btn primary" disabled={busy} on:click={openFda}>Open settings</button>
+              <span class="faint">This step turns green on its own once granted.</span>
+            </p>
+            {#if fdaV.actions.includes("restartHelper")}
+              <p class="act faint">
+                Already switched on? macOS applies it when the helper starts.
+                <button class="lnk" disabled={busy} on:click={restartHelper}>Restart the helper</button>
+              </p>
+            {/if}
           {/if}
-        </p>
-        {#if error}<p class="err">{error}</p>{/if}
+        {/if}
+        {#if error}<p class="err" role="alert">{error}</p>{/if}
       </div>
-    {:else if step === 3}
+    {:else if step === STEP.notes}
       <div class="page">
         <p class="kicker">Step 3 of 4</p>
-        <h2>Notifications <span class="st" class:on={notesOn}>{notesText[p.notifications]}</span></h2>
+        <h2>Notifications {#if loaded}<span class="st {notesV.tone}" data-testid="status">{notesV.status}</span>{/if}</h2>
         <p class="lead">
           Mohtaat tells you when something new and high-risk turns up: a finding from the background checks,
           or a suspicious program starting. Nothing else, so it stays worth reading.
         </p>
-        <p class="act">
-          {#if notesOn}
-            <span class="ok">Allowed.</span>
-          {:else if p.notifications === "denied"}
-            <span>Notifications are turned off for Mohtaat.</span>
-            <button class="lnk" on:click={() => OpenNotificationSettings()}>Open Notification settings</button>
-          {:else if p.notifications === "notDetermined"}
-            <button class="btn primary" disabled={busy} on:click={allowNotes}>Allow notifications</button>
-            <span class="faint">macOS asks once.</span>
-          {:else}
-            <span class="faint">Notifications work from the installed app.</span>
-          {/if}
-        </p>
-        <label class="perm toggle">
-          <input type="checkbox" checked={p.keepRunning} disabled={busy} on:change={(e) => keepRunning(e.currentTarget.checked)} />
-          <span>
-            <b>Keep running in the menu bar</b>
-            <p>
-              Notifications come from the app, so it has to be running. With this on, closing the window leaves
-              Mohtaat in the menu bar, and it starts there, out of sight, when you log in. Quit it from the menu
-              bar icon.
+        {#if loaded}
+          <p class="act">
+            {#if p.notifications === "authorized" || p.notifications === "provisional"}
+              <span class="ok">Allowed.</span>
+            {:else if notesV.actions.includes("openNoteSettings")}
+              <span>Notifications are turned off for Mohtaat, and macOS won't ask again.</span>
+              <button class="lnk" on:click={() => attempt(() => OpenNotificationSettings())}>Turn them on in System Settings</button>
+            {:else if notesV.actions.includes("allowNotes")}
+              <button class="btn primary" disabled={busy} on:click={() => attempt(() => RequestNotifications())}>Allow notifications</button>
+              <span class="faint">macOS asks once.</span>
+            {:else}
+              <span class="faint">{notesV.blocked}</span>
+            {/if}
+          </p>
+          <label class="perm toggle">
+            <input type="checkbox" checked={p.keepRunning} disabled={busy} on:change={(e) => attempt(() => SetKeepRunning(e.currentTarget.checked))} />
+            <span>
+              <b>Keep running in the menu bar</b>
+              <p>
+                Notifications come from the app, so it has to be running. With this on, closing the window leaves
+                Mohtaat in the menu bar, and it starts there, out of sight, when you log in. Quit it from the menu
+                bar icon.
+              </p>
+            </span>
+          </label>
+          {#if login}
+            <p class="act" data-testid="login">
+              <span class:ok={login.done} class:warn={login.tone === "warn"} class:faint={login.tone === "off"}>{login.status}.</span>
+              {#if login.actions.includes("openLoginItems")}
+                <span>Turn <b>Mohtaat</b> back on in Login Items to start it at login.</span>
+                <button class="lnk" on:click={() => OpenLoginItems()}>Open Login Items</button>
+              {:else if login.actions.includes("retryLogin")}
+                <button class="lnk" disabled={busy} on:click={() => attempt(() => SetKeepRunning(true))}>Try again</button>
+              {:else if login.blocked}
+                <span class="faint">{login.blocked}</span>
+              {/if}
             </p>
-          </span>
-        </label>
-        {#if !p.keepRunning}
-          <p class="faint">Without it, notifications only arrive while Mohtaat is open.</p>
+          {:else}
+            <p class="faint">Without it, notifications only arrive while Mohtaat is open.</p>
+          {/if}
         {/if}
-        {#if error}<p class="err">{error}</p>{/if}
+        {#if error}<p class="err" role="alert">{error}</p>{/if}
       </div>
     {:else}
       <div class="page">
@@ -313,7 +349,7 @@
             <h3>Do</h3>
             <ul>
               <li>Start with <span class="tag high">high</span> findings, then <span class="tag medium">medium</span>.</li>
-              <li>Ask <i>"do I recognise this?"</i> If yes, press <b>Mark as reviewed</b>.</li>
+              <li>Ask <i>"do I recognise this?"</i> If yes, press <b>I know this one</b>.</li>
               <li>Watch for <span class="new">new</span>: it marks what changed since a check last ran.</li>
               <li>Export a report before asking someone for help.</li>
             </ul>
@@ -341,14 +377,14 @@
 
   <div class="foot">
     <button class="lnk skip" on:click={() => dispatch("finish", { scan: false })}>
-      {step === 0 ? "Skip setup" : "Close"}
+      {step === STEP.welcome ? "Skip setup" : "Close"}
     </button>
     <div class="dots">
       {#each [0, 1, 2, 3, 4] as i}<button class:on={i === step} on:click={() => go(i)} aria-label="Step {i}"></button>{/each}
     </div>
     <div class="nav">
       {#if step > 0}<button class="btn" on:click={() => go(step - 1)}>Back</button>{/if}
-      {#if step === LAST}
+      {#if step === LAST_STEP}
         <button class="btn primary" on:click={() => dispatch("finish", { scan: scanNow })}>Finish</button>
       {:else}
         <button class="btn primary" on:click={() => go(step + 1)}>
@@ -415,6 +451,16 @@
     letter-spacing: 0.05em; padding: 2px 7px; border-radius: 4px; color: var(--ink-soft); background: var(--card-sunken);
   }
   .st.on { color: var(--keep); background: var(--keep-bg); }
+  .st.warn { color: var(--copy); background: var(--copy-bg); }
+  .warn { color: var(--copy); font-weight: 600; }
+  /* A quiet wash, no coloured edge: something is in the way, and what to do. */
+  .problem {
+    display: flex; flex-direction: column; gap: 6px; padding: 11px 14px; border-radius: var(--r);
+    background: var(--card-sunken); font-size: 12.5px; color: var(--ink-soft);
+  }
+  .problem p { margin: 0; }
+  .problem .detail { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); word-break: break-word; user-select: text; }
+  .problem .act { margin: 2px 0 0; }
   code { font-family: var(--mono); font-size: 11.5px; color: var(--ink); background: var(--link-bg); padding: 1px 5px; border-radius: 4px; }
 
   .dd { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -435,6 +481,7 @@
   }
 
   .lnk { color: var(--ink); font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; padding: 0; }
+  .lnk:disabled { opacity: 0.5; cursor: default; }
 
   .foot {
     display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;

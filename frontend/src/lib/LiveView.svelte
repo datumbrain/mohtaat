@@ -1,11 +1,14 @@
 <script lang="ts">
   import { createEventDispatcher, onDestroy } from "svelte";
-  import { liveFlagged, type HelperStatus, type LiveEvent } from "./audit";
+  import { liveFlagged, type HelperProblem, type HelperStatus, type LiveEvent } from "./audit";
+  import { problemText } from "./setup";
 
   // Everything the process watcher reported, oldest first.
   export let events: LiveEvent[] = [];
   export let monitoring = false;
   export let helper: HelperStatus = "unavailable";
+  // Why an approved helper is not answering, if it is not.
+  export let helperProblem: HelperProblem = "";
 
   const dispatch = createEventDispatcher<{ setup: number; reveal: string }>();
 
@@ -96,6 +99,9 @@
       </p>
       {#if helper === "requiresApproval"}
         <button class="lnk" on:click={() => dispatch("setup", 1)}>Approve the admin helper</button>
+      {:else if helper === "enabled" && helperProblem}
+        <p>{problemText[helperProblem]}</p>
+        <button class="lnk" on:click={() => dispatch("setup", 1)}>Open the helper step</button>
       {:else if helper === "enabled"}
         <p class="faint">Connecting to the helper…</p>
       {:else}

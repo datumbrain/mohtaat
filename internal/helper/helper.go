@@ -48,6 +48,10 @@ const (
 	OpAccess = "access"
 	// OpRecent returns the live activity the daemon still remembers.
 	OpRecent = "recent"
+	// OpRestart makes the daemon exit after answering, for launchd to start
+	// it again: macOS applies a new Full Disk Access grant when a program
+	// starts.
+	OpRestart = "restart"
 )
 
 // Request is the only thing a caller sends.
@@ -209,6 +213,12 @@ func AccessOf(ctx context.Context, socket string) (Access, error) {
 	return *res.Access, nil
 }
 
+// Restart asks the daemon to exit so launchd starts it again.
+func Restart(ctx context.Context, socket string) error {
+	_, err := call(ctx, socket, Request{Op: OpRestart})
+	return err
+}
+
 // Recent asks the daemon for the live activity it still remembers, oldest
 // first.
 func Recent(ctx context.Context, socket string) ([]Live, error) {
@@ -282,11 +292,13 @@ type Monitor interface {
 
 // Server answers requests on a listener. Authorize decides who may call and
 // says who they are; Run collects the batch for a home folder; Access says
-// what the daemon can read.
+// what the daemon can read; Restart, called once the answer is sent, makes
+// the daemon exit.
 type Server struct {
 	Authorize func(conn *net.UnixConn) (Peer, error)
 	Run       func(ctx context.Context, home string, keys ...string) (map[string]string, error)
 	Access    func() Access
+	Restart   func()
 	Monitor   Monitor
 	Log       func(format string, args ...any)
 
@@ -334,12 +346,23 @@ func (s *Server) handle(conn *net.UnixConn) {
 		return
 	}
 
-	if req.Op == OpAccess {
+	// Neither needs the monitor.
+	switch req.Op {
+	case OpAccess:
 		var a Access
 		if s.Access != nil {
 			a = s.Access()
 		}
 		reply(Response{Access: &a})
+		return
+	case OpRestart:
+		if s.Restart == nil {
+			reply(Response{Error: "restart is not supported"})
+			return
+		}
+		s.logf("restart asked for by uid %d", peer.UID)
+		reply(Response{})
+		s.Restart()
 		return
 	}
 	if req.Op != OpCollect && s.Monitor == nil {

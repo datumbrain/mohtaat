@@ -38,7 +38,7 @@ jobs:
           go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # gofmt, vet and the tests.
+      # gofmt, vet, the Go tests, and the frontend's type check and tests.
       - name: Check
         run: make check
 

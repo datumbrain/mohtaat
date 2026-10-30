@@ -95,23 +95,26 @@ export type NotesStatus = "notDetermined" | "denied" | "authorized" | "provision
 // Where the running app is (install.go).
 export type Location = { path: string; ok: boolean; diskImage: boolean; translocated: boolean };
 
+// Why an approved helper is not answering (perms.go): not running (not
+// started yet, or stopped), the account is not an administrator, or it
+// refused this copy of Mohtaat. Empty while it answers.
+export type HelperProblem = "" | "notRunning" | "notAdmin" | "refused";
+
 // What the setup guide polls (app.go). helperFullDiskAccess is null while
-// the helper is not running to ask.
+// the helper does not answer. loginItem is the agent that starts Mohtaat at
+// login, with the same states as the helper.
 export type Permissions = {
   helper: HelperStatus;
+  helperRunning: boolean;
+  helperProblem: HelperProblem;
+  helperError: string;
   fullDiskAccess: boolean;
   helperFullDiskAccess: boolean | null;
   notifications: NotesStatus;
   keepRunning: boolean;
+  loginItem: HelperStatus;
   location: Location;
 };
-
-// Full Disk Access is needed by whichever program reads the privacy
-// databases: the helper while it is on (for the background checks and for
-// scans the app asks it to collect), the app itself only without it. macOS
-// grants it per program.
-export const fdaDone = (p: { helper: string; fullDiskAccess: boolean; helperFullDiskAccess?: boolean | null }) =>
-  p.helper === "enabled" ? p.helperFullDiskAccess === true : p.fullDiskAccess;
 
 // One thing the process watcher saw (internal/helper Live).
 export type LiveEvent = {

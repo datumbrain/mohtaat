@@ -134,6 +134,8 @@ func (a *App) Sections() []SectionInfo {
 type Current struct {
 	Checks               map[string]CheckState `json:"checks"`
 	Helper               string                `json:"helper"`
+	HelperRunning        bool                  `json:"helperRunning"`
+	HelperProblem        string                `json:"helperProblem"`
 	FullDiskAccess       bool                  `json:"fullDiskAccess"`
 	HelperFullDiskAccess *bool                 `json:"helperFullDiskAccess"`
 	Notifications        string                `json:"notifications"`
@@ -156,6 +158,8 @@ func (a *App) Current() Current {
 	return Current{
 		Checks:               a.checks.Snapshot(),
 		Helper:               p.Helper,
+		HelperRunning:        p.HelperRunning,
+		HelperProblem:        p.HelperProblem,
 		FullDiskAccess:       p.FullDiskAccess,
 		HelperFullDiskAccess: p.HelperFullDiskAccess,
 		Notifications:        p.Notifications,
@@ -172,14 +176,22 @@ func (a *App) Current() Current {
 
 // Permissions is what the setup guide polls.
 type Permissions struct {
-	Helper         string `json:"helper"`
+	Helper string `json:"helper"`
+	// HelperRunning is whether an approved helper answers. When it does not,
+	// HelperProblem says why (problemNotRunning, problemNotAdmin,
+	// problemRefused) and HelperError has the error itself.
+	HelperRunning  bool   `json:"helperRunning"`
+	HelperProblem  string `json:"helperProblem"`
+	HelperError    string `json:"helperError"`
 	FullDiskAccess bool   `json:"fullDiskAccess"`
 	// HelperFullDiskAccess is the daemon's own grant; null while the helper
-	// is not running to ask.
-	HelperFullDiskAccess *bool    `json:"helperFullDiskAccess"`
-	Notifications        string   `json:"notifications"`
-	KeepRunning          bool     `json:"keepRunning"`
-	Location             Location `json:"location"`
+	// does not answer.
+	HelperFullDiskAccess *bool  `json:"helperFullDiskAccess"`
+	Notifications        string `json:"notifications"`
+	KeepRunning          bool   `json:"keepRunning"`
+	// LoginItem is the login agent that starts Mohtaat at login.
+	LoginItem string   `json:"loginItem"`
+	Location  Location `json:"location"`
 }
 
 func (a *App) Permissions() Permissions {
@@ -188,14 +200,13 @@ func (a *App) Permissions() Permissions {
 		FullDiskAccess: a.HasFullDiskAccess(),
 		Notifications:  notificationStatus(),
 		KeepRunning:    a.st.keepRunning(),
+		LoginItem:      loginItemStatus(),
 		Location:       whereAmI(),
 	}
 	if p.Helper == helperEnabled {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if acc, err := helper.AccessOf(ctx, helper.SocketPath); err == nil {
-			p.HelperFullDiskAccess = &acc.FullDiskAccess
-		}
+		probe := probeHelper(context.Background(), helper.SocketPath)
+		p.HelperRunning, p.HelperFullDiskAccess = probe.Running, probe.FullDiskAccess
+		p.HelperProblem, p.HelperError = probe.Problem, probe.Error
 	}
 	return p
 }
