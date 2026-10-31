@@ -107,17 +107,16 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="upd-title" data-testid="updates">
     {#if phase === "ask"}
       <h2 id="upd-title">Check for updates?</h2>
-      <p>Mohtaat can look for a newer version at <span class="mono">download.datumbrain.com</span>. It fetches one small file and sends nothing about this Mac beyond the version you have.</p>
+      <p>Mohtaat can see whether a newer version is available.</p>
     {:else if phase === "checking"}
       <h2 id="upd-title">Checking for updates</h2>
-      <p class="faint">Asking download.datumbrain.com for the newest version.</p>
     {:else if phase === "result" && info}
       {#if info.available}
         <h2 id="upd-title">A new version is out</h2>
-        <p><span class="mono">{info.latest}</span> is ready; you have <span class="mono">{info.current}</span>. The download for this Mac is {megabytes(info.size)}. It is checked against its published checksum before it opens.</p>
+        <p><span class="mono">{info.latest}</span> is ready; you have <span class="mono">{info.current}</span>. The download is {megabytes(info.size)}.</p>
       {:else if info.dev}
         <h2 id="upd-title">This is a development build</h2>
-        <p>The newest release is <span class="mono">{info.latest}</span>. Development builds are not updated from here.</p>
+        <p>The newest release is <span class="mono">{info.latest}</span>. Development builds do not update.</p>
       {:else}
         <h2 id="upd-title">Mohtaat is up to date</h2>
         <p>You have <span class="mono">{info.current}</span>, the newest version.</p>
@@ -128,12 +127,11 @@
       <p class="faint mono">{megabytes(progress.done)} of {megabytes(progress.total)}</p>
     {:else if phase === "ready"}
       <h2 id="upd-title">Ready to install</h2>
-      <p>The download matched its checksum and is open in Finder.</p>
+      <p>The update is open in Finder.</p>
       <ol>
         <li>Drag <b>Mohtaat</b> onto <b>Applications</b> and choose <b>Replace</b>.</li>
         <li>Quit Mohtaat and open it again from Applications.</li>
       </ol>
-      <p class="faint">The admin helper picks up the new version by itself.</p>
     {:else if phase === "error"}
       <h2 id="upd-title">{failed === "check" ? "Could not check for updates" : "The download failed"}</h2>
       <p class="err" role="alert">{error}</p>
