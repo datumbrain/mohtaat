@@ -64,6 +64,21 @@ static void showWindowNow(void) {
 
 static MohtaatStatusTarget *statusTarget;
 
+// addCloseItem puts Close (⌘W) at the top of Wails' Window menu, which only
+// offers Minimize, Zoom and Full Screen. performClose: goes through the
+// proxy's windowShouldClose:, so with keepRunning on ⌘W only hides the
+// window and Mohtaat keeps running in the menu bar; ⌘Q still quits.
+static void addCloseItem(void) {
+    NSMenu *windowMenu = nil;
+    for (NSMenuItem *item in NSApp.mainMenu.itemArray) {
+        if ([item.submenu.title isEqualToString:@"Window"]) windowMenu = item.submenu;
+    }
+    if (!windowMenu || [windowMenu itemWithTitle:@"Close"]) return;
+    NSMenuItem *close = [[NSMenuItem alloc] initWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
+    [windowMenu insertItem:close atIndex:0];
+    [windowMenu insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
 // statusIcon is the Mohtaat mark (frontend/src/lib/Monogram.svelte) for the
 // menu bar: the ink disc with the padlock cut out of it, drawn as a template
 // image so macOS tints it for light and dark menu bars. The faint outer ring
@@ -141,6 +156,7 @@ static void installBackground(int on, int hidden) {
             proxy.inner = mainWin.delegate;
             mainWin.delegate = proxy;
         }
+        addCloseItem();
         setStatusItemNow(on);
         if (hidden) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 
