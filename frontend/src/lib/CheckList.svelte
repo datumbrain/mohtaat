@@ -25,10 +25,12 @@
   export let notes: NotesStatus = "unavailable";
   // Release tag shown in the footer; empty until the backend answers.
   export let version = "";
+  // A newer version the update check found and the user put off.
+  export let updateWaiting = false;
 
   // setup opens the setup guide at a step: 1 is the admin helper, 2 Full
   // Disk Access, 3 notifications.
-  const dispatch = createEventDispatcher<{ home: void; live: void; open: string; setup: number; about: void }>();
+  const dispatch = createEventDispatcher<{ home: void; live: void; open: string; setup: number; about: void; updates: void }>();
   $: notesOn = notes === "authorized" || notes === "provisional";
 
   // Staleness is judged against the time the states last changed.
@@ -54,6 +56,8 @@
   const DISK_ICON = ["M22 12H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z", "M6 16h.01", "M10 16h.01"];
   // Lucide "bell".
   const BELL_ICON = ["M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"];
+  // Lucide "circle-arrow-down".
+  const UPDATE_ICON = ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20", "M12 8v8", "m8 12 4 4 4-4"];
   const HELP_ICON = ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"];
 
   const statusText = (title: string, st: CheckState | undefined, waiting: boolean) => {
@@ -154,6 +158,14 @@
     <button class="row help" on:click={() => dispatch("setup", 0)} title={expanded ? "" : "Setup guide"}>
       <span class="icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">{#each HELP_ICON as d}<path {d} />{/each}</svg></span>
       <span class="name">Setup guide</span>
+    </button>
+    <button class="row help" on:click={() => dispatch("updates")} title={expanded ? "" : updateWaiting ? "Update available" : "Check for updates"}>
+      <span class="icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">{#each UPDATE_ICON as d}<path {d} />{/each}</svg>
+        {#if updateWaiting}<span class="mark" aria-hidden="true"></span>{/if}
+      </span>
+      <span class="name">{updateWaiting ? "Update available" : "Check for updates"}</span>
+      {#if updateWaiting}<span class="pill warn">new</span>{/if}
     </button>
     <span class="meta">
       <button class="lnk" on:click={() => dispatch("about")}>About</button>{#if version} · <span title={version}>{version}</span>{/if}

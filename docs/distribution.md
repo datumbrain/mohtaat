@@ -55,3 +55,9 @@ What the tests cannot reach is macOS itself: SMAppService, the TCC prompts and L
 ## Testing a release
 
 Permissions behave differently for development builds (no helper, ad-hoc signature, different bundle ID), so the real check is the notarized DMG on a clean Mac or VM: open the DMG and run the app from it, move it to Applications, approve the helper, grant `mohtaatd` Full Disk Access, allow notifications, then trigger a high finding (for example `/bin/sh -c 'sleep 5; : curl -s http://x | sh'`, which runs nothing but has the shape of a download piped into a shell) and check that the notification shows as Mohtaat and opens the Live page.
+
+## Updates
+
+Mohtaat checks for updates only with the user's say-so. On start it asks "Check for updates?" with a checkbox, **Always check for updates when Mohtaat starts**; ticked, it is saved in `state.json` (`updateCheck: "always"`) and later starts check quietly, speaking up only when a newer version is out. The same dialog opens from **Check for updates** in the sidebar, which turns into **Update available** after the user picks "Later".
+
+A check reads `https://download.datumbrain.com/mohtaat/latest.json`, the manifest `scripts/publish-downloads.sh` writes with each release, and compares its version with the app's (`update.go`). A download is only taken over HTTPS from `download.datumbrain.com`, saved to `~/Downloads`, checked against the manifest's size and SHA-256, and opened; the user drags Mohtaat into Applications as on first install, and the helper picks up the new build itself (see above). Development builds never count as out of date.

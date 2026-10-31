@@ -64,6 +64,43 @@ static void showWindowNow(void) {
 
 static MohtaatStatusTarget *statusTarget;
 
+// statusIcon is the Mohtaat mark (frontend/src/lib/Monogram.svelte) for the
+// menu bar: the ink disc with the padlock cut out of it, drawn as a template
+// image so macOS tints it for light and dark menu bars. The faint outer ring
+// is left out; at menu bar size it would only blur the edge. Coordinates are
+// the artwork's 1176-unit viewBox, scaled so the disc spans 16 of 18 points.
+static NSImage *statusIcon(void) {
+    NSImage *img = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:YES drawingHandler:^BOOL(NSRect rect) {
+        const CGFloat s = 16.0 / (2 * 402.965);
+        CGFloat (^X)(CGFloat) = ^CGFloat(CGFloat v) { return 9 + (v - 588) * s; };
+
+        [[NSColor blackColor] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1, 1, 16, 16)] fill];
+
+        // The padlock is a hole in the disc.
+        [[NSGraphicsContext currentContext] setCompositingOperation:NSCompositingOperationClear];
+        NSRect body = NSMakeRect(X(442.027), X(495.962), (733.971 - 442.027) * s, (755.468 - 495.962) * s);
+        [[NSBezierPath bezierPathWithRoundedRect:body xRadius:48.657 * s yRadius:48.657 * s] fill];
+
+        // The shackle, as a stroke along the middle of the artwork's band.
+        CGFloat w = 32.438 * s;
+        CGFloat left = X(485.233) + w / 2, right = X(686.95) - w / 2;
+        CGFloat top = X(398.648) + w / 2, bottom = NSMidY(body);
+        CGFloat r = 48.657 * s - w / 2;
+        NSBezierPath *shackle = [NSBezierPath bezierPath];
+        [shackle moveToPoint:NSMakePoint(left, bottom)];
+        [shackle appendBezierPathWithArcFromPoint:NSMakePoint(left, top) toPoint:NSMakePoint(left + r, top) radius:r];
+        [shackle appendBezierPathWithArcFromPoint:NSMakePoint(right, top) toPoint:NSMakePoint(right, top + r) radius:r];
+        [shackle lineToPoint:NSMakePoint(right, bottom)];
+        shackle.lineWidth = w;
+        [shackle stroke];
+        return YES;
+    }];
+    img.template = YES;
+    img.accessibilityDescription = @"Mohtaat";
+    return img;
+}
+
 static void setStatusItemNow(BOOL on) {
     if (!on) {
         if (statusItem) [NSStatusBar.systemStatusBar removeStatusItem:statusItem];
@@ -73,9 +110,7 @@ static void setStatusItemNow(BOOL on) {
     if (statusItem) return;
     statusTarget = statusTarget ?: [MohtaatStatusTarget new];
     statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    NSImage *img = [NSImage imageWithSystemSymbolName:@"shield.lefthalf.filled" accessibilityDescription:@"Mohtaat"];
-    img.template = YES;
-    statusItem.button.image = img;
+    statusItem.button.image = statusIcon();
 
     NSMenu *menu = [NSMenu new];
     NSMenuItem *info = [[NSMenuItem alloc] initWithTitle:@"Mohtaat is running" action:nil keyEquivalent:@""];

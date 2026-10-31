@@ -12,6 +12,8 @@
     ShowAbout,
     LiveEvents,
     TakePendingOpen,
+    UpdateCheck,
+    CheckForUpdate,
   } from "../wailsjs/go/main/App";
   import { EventsOn } from "../wailsjs/runtime/runtime";
   import CheckList from "./lib/CheckList.svelte";
@@ -20,6 +22,7 @@
   import Overview from "./lib/Overview.svelte";
   import Setup from "./lib/Setup.svelte";
   import TopBar from "./lib/TopBar.svelte";
+  import Updates, { type UpdateInfo } from "./lib/Updates.svelte";
   import { liveFlagged, type CheckState, type HelperProblem, type HelperStatus, type LiveEvent, type NotesStatus, type SectionInfo } from "./lib/audit";
   import { fdaDone } from "./lib/setup";
 
@@ -138,6 +141,29 @@
 
   $: checkInfo = view === "check" ? sections.find((s) => s.id === viewingId) ?? null : null;
 
+  // The update dialog while it is open (Updates.svelte), and a newer version
+  // found and put off, which the sidebar keeps pointing at.
+  let updates: { start: "ask" | "check" | "found"; found: UpdateInfo | null } | null = null;
+  let updateWaiting: UpdateInfo | null = null;
+
+  // On start: ask whether to check, unless the user chose to always check,
+  // in which case check quietly and speak up only when there is an update.
+  async function startupUpdates() {
+    try {
+      if ((await UpdateCheck()) !== "always") {
+        updates = { start: "ask", found: null };
+        return;
+      }
+      const info = (await CheckForUpdate()) as UpdateInfo;
+      if (info.available) {
+        updateWaiting = info;
+        updates = { start: "found", found: info };
+      }
+    } catch {
+      // Offline or the server is down: nothing to say on start.
+    }
+  }
+
   let toast = "";
   let toastTimer: ReturnType<typeof setTimeout>;
   function say(msg: string) {
@@ -204,6 +230,7 @@
       // Failing to remember it only means the guide shows again next launch.
     }
     if (e.detail.scan) scan();
+    startupUpdates();
   }
 
   function waitFor(cond: () => boolean, ms: number): Promise<void> {
@@ -269,6 +296,8 @@
       openFrom(await TakePendingOpen().catch(() => ""));
       ignored = new Set(cur.ignored ?? []);
       version = cur.version;
+      // On a first run this waits for the setup guide (finishSetup).
+      if (cur.onboarded) startupUpdates();
       if (cur.scanning) {
         // A reload in the middle of a scan: it is still running underneath.
         scanning = { planned: sections.map((s) => s.id), pending: new Set(sections.map((s) => s.id)) };
@@ -288,6 +317,17 @@
 </script>
 
 <svelte:window on:keydown={onKeydown} />
+
+{#if updates && setupStep === null}
+  <Updates
+    start={updates.start}
+    found={updates.found}
+    on:close={(e) => {
+      updates = null;
+      updateWaiting = e.detail;
+    }}
+  />
+{/if}
 
 {#if setupStep !== null}
   <Setup
@@ -334,6 +374,8 @@
   on:open={(e) => openCheck(e.detail)}
   on:setup={(e) => (setupStep = e.detail)}
   on:about={() => ShowAbout()}
+  updateWaiting={!!updateWaiting}
+  on:updates={() => (updates = updateWaiting ? { start: "found", found: updateWaiting } : { start: "check", found: null })}
 />
 <div class="shell">
   <main bind:this={main}>

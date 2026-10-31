@@ -24,6 +24,9 @@ type state struct {
 	// last registered. launchd reads the plist only at registration, so a
 	// different one in the bundle means registering again (helper_sync.go).
 	HelperPlist string `json:"helperPlist,omitempty"`
+	// UpdateCheck is "" to ask about checking for updates when Mohtaat
+	// starts, or "always" to check without asking (update.go).
+	UpdateCheck string `json:"updateCheck,omitempty"`
 }
 
 func openState() *state {
@@ -133,5 +136,18 @@ func (s *state) setHelperPlist(digest string) {
 		return
 	}
 	s.HelperPlist = digest
+	s.saveLocked()
+}
+
+func (s *state) updateCheck() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.UpdateCheck
+}
+
+func (s *state) setUpdateCheck(v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.UpdateCheck = v
 	s.saveLocked()
 }
