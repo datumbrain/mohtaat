@@ -17,10 +17,21 @@ import (
 // It runs for the app's lifetime, waiting while the helper is off and
 // reconnecting if the daemon restarts.
 func (a *App) follow(ctx context.Context) {
+	// Whether the daemon was checked against this bundle since the helper was
+	// last switched on (helper_sync.go). Once is enough: checking on every
+	// reconnect would register again and again a helper that cannot be fixed
+	// from here.
+	synced := false
 	for ctx.Err() == nil {
 		if helperStatus() != helperEnabled {
+			synced = false
 			a.setMonitoring(false)
 			sleep(ctx, 5*time.Second)
+			continue
+		}
+		if !synced {
+			synced = true
+			a.syncHelper(ctx)
 			continue
 		}
 		err := a.followOnce(ctx)

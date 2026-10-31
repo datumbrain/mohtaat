@@ -22,8 +22,10 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -31,6 +33,10 @@ import (
 	"mohtaat/internal/helper"
 	"mohtaat/internal/monitor"
 )
+
+// version is the release tag, stamped by `make app` like the app's own, so
+// the app can tell which build of the helper is running.
+var version = "dev"
 
 // appIdentifier is the code-signing identifier of Mohtaat.app.
 const appIdentifier = "com.datumbrain.mohtaat"
@@ -42,8 +48,16 @@ const stateDir = "/Library/Application Support/Mohtaat/monitor"
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("mohtaatd: ")
+	if len(os.Args) > 1 {
+		os.Exit(command(os.Args[1]))
+	}
 	if os.Geteuid() != 0 {
 		log.Fatal("must run as root (launchd starts it once approved in Login Items)")
+	}
+	// Started by hand (sudo mohtaatd), it would take the socket from the
+	// daemon launchd runs and leave it stale when stopped.
+	if os.Getppid() != 1 {
+		log.Fatal("launchd runs the daemon; to see which build is running, use: mohtaatd --status")
 	}
 	team := selfTeamID()
 	if team == "" {
@@ -76,8 +90,15 @@ func main() {
 
 	// Updating Mohtaat.app replaces this binary, but a running daemon would
 	// carry on with the old code until the next reboot. Exit instead, and
-	// launchd starts the new one.
+	// launchd starts the new one. The app also compares this build with the
+	// one in its bundle (OpInfo) and asks for a restart sooner.
+	info := helper.Info{Version: version}
 	if exe, err := os.Executable(); err == nil {
+		if p, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = p
+		}
+		info.Path = exe
+		info.Digest, _ = helper.Digest(exe)
 		go exitOnUpdate(exe, 30*time.Second, func() {
 			log.Printf("%s changed; exiting so launchd starts the new one", exe)
 			os.Exit(0)
@@ -88,12 +109,66 @@ func main() {
 		Authorize: func(c *net.UnixConn) (helper.Peer, error) { return authorize(c, requirement) },
 		Run:       audit.CollectPrivileged,
 		Access:    access,
+		Info:      info,
 		Restart:   restart,
 		Monitor:   mon,
 		Log:       log.Printf,
 	}
-	log.Printf("serving %s for team %s", helper.SocketPath, team)
+	log.Printf("%s serving %s for team %s", version, helper.SocketPath, team)
 	log.Fatal(s.Serve(l))
+}
+
+// command answers the two things worth asking from a terminal, as any user:
+//
+//	mohtaatd -v        the version of this binary
+//	mohtaatd --status  which build the running daemon is, and whether it is
+//	                   this binary
+func command(arg string) int {
+	switch arg {
+	case "-v", "--version", "version":
+		fmt.Println(version)
+		return 0
+	case "--status", "status":
+		return status()
+	}
+	fmt.Fprintf(os.Stderr, "usage: mohtaatd [-v | --status]\n(launchd runs it with no arguments)\n")
+	return 2
+}
+
+func status() int {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	info, err := helper.InfoOf(ctx, helper.SocketPath)
+	if err != nil {
+		// Older daemons do not know the request, or only answer Mohtaat.
+		if msg := err.Error(); strings.Contains(msg, helper.ErrUnknownRequest) || strings.Contains(msg, "not allowed") {
+			fmt.Println("running:  a build from before mohtaatd could report its version")
+			return 1
+		}
+		fmt.Println("running:  nothing answers on", helper.SocketPath)
+		fmt.Println("         ", err)
+		return 1
+	}
+	fmt.Println("running: ", info.Version)
+	fmt.Println("from:    ", info.Path)
+
+	exe, err := os.Executable()
+	if err == nil {
+		if p, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = p
+		}
+	}
+	digest, _ := helper.Digest(exe)
+	switch {
+	case filepath.Clean(info.Path) != filepath.Clean(exe):
+		fmt.Printf("this:     %s at %s, a different copy\n", version, exe)
+		return 1
+	case info.Digest == "" || info.Digest != digest:
+		fmt.Printf("this:     %s, newer on disk than what is running\n", version)
+		return 1
+	}
+	fmt.Println("this:     the same build")
+	return 0
 }
 
 // consoleUser is whoever owns /dev/console: the user at the screen. At the

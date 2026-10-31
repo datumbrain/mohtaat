@@ -88,6 +88,9 @@ const (
 	problemNotAdmin = "notAdmin"
 	// It answered, but not to this copy of Mohtaat (not signed by the team).
 	problemRefused = "refused"
+	// It answers, but it is an older build than this copy of Mohtaat, or runs
+	// from another copy, and restarting and registering again did not help.
+	problemOutdated = "outdated"
 )
 
 // helperProbe is what asking the helper turned up.

@@ -98,7 +98,7 @@ export type Location = { path: string; ok: boolean; diskImage: boolean; transloc
 // Why an approved helper is not answering (perms.go): not running (not
 // started yet, or stopped), the account is not an administrator, or it
 // refused this copy of Mohtaat. Empty while it answers.
-export type HelperProblem = "" | "notRunning" | "notAdmin" | "refused";
+export type HelperProblem = "" | "notRunning" | "notAdmin" | "refused" | "outdated";
 
 // What the setup guide polls (app.go). helperFullDiskAccess is null while
 // the helper does not answer. loginItem is the agent that starts Mohtaat at

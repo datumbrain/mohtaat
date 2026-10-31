@@ -52,12 +52,21 @@ export const problemText: Record<Exclude<HelperProblem, "">, string> = {
     "The helper only answers administrators, and this account is a standard user. Use Mohtaat from an administrator account, or skip this step: checks that need admin rights are then skipped.",
   refused:
     "The helper refused this copy of Mohtaat: it answers only Mohtaat signed by Datum Brain. Install the helper again from the copy in Applications.",
+  outdated:
+    "The helper running is not the one from this copy of Mohtaat: an older version, or one from another copy of the app. Restarting it did not help. Remove it and install it again, and delete any other copy of Mohtaat.",
 };
 
 export function helperStep(p: Permissions): StepView {
   if (p.helper === "enabled") {
-    if (p.helperRunning) return { done: true, status: "On", tone: "on", actions: ["remove"] };
-    const status = p.helperProblem === "notAdmin" ? "Admins only" : p.helperProblem === "refused" ? "Refused" : "Not running";
+    if (p.helperRunning && p.helperProblem !== "outdated") return { done: true, status: "On", tone: "on", actions: ["remove"] };
+    const status =
+      p.helperProblem === "notAdmin"
+        ? "Admins only"
+        : p.helperProblem === "refused"
+          ? "Refused"
+          : p.helperProblem === "outdated"
+            ? "Out of date"
+            : "Not running";
     return { done: false, status, tone: "warn", actions: ["remove"] };
   }
   // Registered from a copy that can go away, it would stop working with it.

@@ -33,6 +33,16 @@ Every permission step can be skipped and reopened from the sidebar, and the guid
 
 Replacing `Mohtaat.app` replaces `mohtaatd` inside it. The daemon checks its own binary every 30 seconds and exits when it changed or is gone; launchd (KeepAlive) starts the new one, and the app reconnects. Without this an updated app would talk to the old helper until the next reboot. The approval in Login Items and the Full Disk Access grant carry over, as both are tied to the team's signature rather than to one build.
 
+The app checks this itself too, once each time the helper is switched on or the app starts (`helper_sync.go`). `mohtaatd` is stamped with the same version as the app and answers an `info` request with its version, the path it runs from and the SHA-256 of its binary as it started. The app compares that with `Contents/MacOS/mohtaatd` in its own bundle:
+
+- **Older build at the same path** (the daemon has not noticed the update yet, or predates `info` and answers "unknown request"): the app asks it to restart, and launchd starts the binary now on disk.
+- **Another path** (launchd runs the daemon from another copy of Mohtaat, say one in `~/Applications`, which no update touches): restarting cannot help, so the app removes the registration and registers again from its own bundle, without opening System Settings.
+- **A changed launchd plist**: launchd reads `com.datumbrain.mohtaat.helper.plist` only at registration, so replacing the bundle does not apply a change to it. The app keeps the plist's digest from the last registration in `state.json` (`helperPlist`) and registers again when the bundle's differs. A Mac registered before the digest was kept records the current one on first sight.
+
+If macOS wants the helper approved again after registering, the setup guide's helper step shows "Waiting for approval" as usual. If the daemon answering is still not this bundle's after all that, the step shows "Out of date" and offers removing it. This runs once per helper switch-on, so a helper that cannot be fixed from the app is not registered over and over.
+
+To check by hand, as any user: `/Applications/Mohtaat.app/Contents/MacOS/mohtaatd -v` prints that binary's version, and `mohtaatd --status` asks the running daemon (`info` is the one request it answers for anyone) and says whether it is that same build, an older one, or one from another copy.
+
 ## Tests
 
 `make check` runs everything, as CI does:

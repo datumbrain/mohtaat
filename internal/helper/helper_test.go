@@ -207,3 +207,53 @@ func TestRefusedCallerCannotRestart(t *testing.T) {
 		t.Fatal("a refused caller restarted the daemon")
 	}
 }
+
+func TestInfo(t *testing.T) {
+	path, l := listen(t)
+	want := Info{Version: "v1.0.6.261101", Path: "/Applications/Mohtaat.app/Contents/MacOS/mohtaatd", Digest: "abc"}
+	s := &Server{
+		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{UID: 501}, nil },
+		Info:      want,
+	}
+	go s.Serve(l)
+
+	got, err := InfoOf(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("info = %+v", got)
+	}
+}
+
+func TestDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Digest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+		t.Fatalf("digest = %s", got)
+	}
+}
+
+// `mohtaatd --status` runs as whoever types it, which Authorize refuses.
+func TestInfoForAnyCaller(t *testing.T) {
+	path, l := listen(t)
+	s := &Server{
+		Authorize: func(*net.UnixConn) (Peer, error) { return Peer{}, errors.New("not Mohtaat") },
+		Access:    func() Access { return Access{FullDiskAccess: true} },
+		Info:      Info{Version: "v1"},
+	}
+	go s.Serve(l)
+
+	if got, err := InfoOf(context.Background(), path); err != nil || got.Version != "v1" {
+		t.Fatalf("info = %+v, %v", got, err)
+	}
+	if _, err := AccessOf(context.Background(), path); err == nil {
+		t.Fatal("a refused caller was told what the daemon can read")
+	}
+}

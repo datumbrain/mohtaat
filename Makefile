@@ -105,7 +105,7 @@ app:
 	@touch $(FRONTEND_KEEP)
 	@# The admin helper (cmd/mohtaatd) ships inside the bundle: its binary next
 	@# to the app's, and the launchd plist SMAppService registers it from.
-	CGO_ENABLED=1 GOOS=darwin GOARCH=$(ARCH) $(GO) build -trimpath -o $(APP_DIR)/Contents/MacOS/$(HELPER) ./cmd/$(HELPER)
+	CGO_ENABLED=1 GOOS=darwin GOARCH=$(ARCH) $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(APP_DIR)/Contents/MacOS/$(HELPER) ./cmd/$(HELPER)
 	@mkdir -p $(APP_DIR)/Contents/Library/LaunchDaemons
 	@cp build/darwin/$(HELPER_PLIST) $(APP_DIR)/Contents/Library/LaunchDaemons/
 	@mkdir -p $(APP_DIR)/Contents/Library/LaunchAgents

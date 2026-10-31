@@ -50,6 +50,13 @@ describe("helper step", () => {
     expect(helperStep(perms({ helper: "enabled", helperProblem: "notAdmin" })).status).toBe("Admins only");
   });
 
+  it("is not done while the helper answering is an older build", () => {
+    const v = helperStep(perms({ ...running, helperProblem: "outdated" }));
+    expect(v.done).toBe(false);
+    expect(v.status).toBe("Out of date");
+    expect(v.actions).toContain("remove");
+  });
+
   it("sends a copy outside Applications back to be moved first", () => {
     expect(helperStep(perms({ ...offDmg })).actions).toEqual(["toWelcome"]);
     expect(helperStep(perms({ ...offDmg, helper: "requiresApproval" })).actions).toEqual(["toWelcome"]);
@@ -124,8 +131,8 @@ function* everyState(): Generator<Permissions> {
   const notes: NotesStatus[] = ["notDetermined", "denied", "authorized", "provisional", "unavailable"];
   const logins: HelperStatus[] = ["notRegistered", "requiresApproval", "enabled", "unavailable"];
   for (const helper of helpers)
-    for (const answer of helper === "enabled" ? ["running", "notRunning", "notAdmin", "refused"] : ["none"])
-      for (const helperFda of answer === "running" ? [true, false] : [null])
+    for (const answer of helper === "enabled" ? ["running", "outdated", "notRunning", "notAdmin", "refused"] : ["none"])
+      for (const helperFda of answer === "running" || answer === "outdated" ? [true, false] : [null])
         for (const fullDiskAccess of [true, false])
           for (const notifications of notes)
             for (const keepRunning of [true, false])
@@ -133,7 +140,7 @@ function* everyState(): Generator<Permissions> {
                 for (const ok of [true, false])
                   yield {
                     helper,
-                    helperRunning: answer === "running",
+                    helperRunning: answer === "running" || answer === "outdated",
                     helperProblem: (answer === "running" || answer === "none" ? "" : answer) as HelperProblem,
                     helperError: answer === "running" || answer === "none" ? "" : "error",
                     fullDiskAccess,
@@ -178,10 +185,10 @@ describe("every state the backend can report", () => {
   const states = [...everyState()];
 
   it("covers them all", () => {
-    // 3 helpers that are not enabled, each one way, plus enabled 5 ways
-    // (running with or without access, or one of 3 problems); times the
-    // rest: 2 × 5 × 2 × 4 × 2.
-    expect(states.length).toBe((3 + 5) * 2 * 5 * 2 * 4 * 2);
+    // 3 helpers that are not enabled, each one way, plus enabled 7 ways
+    // (running or out of date, each with or without access, or one of 3
+    // problems); times the rest: 2 × 5 × 2 × 4 × 2.
+    expect(states.length).toBe((3 + 7) * 2 * 5 * 2 * 4 * 2);
   });
 
   it("leaves no step without a way forward", () => {
@@ -200,7 +207,9 @@ describe("every state the backend can report", () => {
     for (const p of states) {
       const ctx = JSON.stringify(p);
       const helperOn = p.helper === "enabled" && p.helperRunning;
-      expect(helperStep(p).done, ctx).toBe(helperOn);
+      // An out-of-date helper answers, but the step is not done until it is
+      // replaced.
+      expect(helperStep(p).done, ctx).toBe(helperOn && p.helperProblem !== "outdated");
       expect(fdaStep(p).done, ctx).toBe(fdaDone(p));
       // A restart needs a helper that answers, and only helps without access.
       if (fdaStep(p).actions.includes("restartHelper")) {

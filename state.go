@@ -20,6 +20,10 @@ type state struct {
 	KeepRunning bool     `json:"keepRunning"`
 	// Notify is nil until changed, which means the defaults.
 	Notify *NotifySettings `json:"notify,omitempty"`
+	// HelperPlist is the digest of the helper's launchd plist when it was
+	// last registered. launchd reads the plist only at registration, so a
+	// different one in the bundle means registering again (helper_sync.go).
+	HelperPlist string `json:"helperPlist,omitempty"`
 }
 
 func openState() *state {
@@ -114,4 +118,20 @@ func (s *state) onboarded() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Onboarded
+}
+
+func (s *state) helperPlist() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.HelperPlist
+}
+
+func (s *state) setHelperPlist(digest string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if digest == "" || digest == s.HelperPlist {
+		return
+	}
+	s.HelperPlist = digest
+	s.saveLocked()
 }

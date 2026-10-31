@@ -22,16 +22,16 @@ static int helperStatus(void) {
 }
 
 // registerHelper asks launchd to take the daemon on. A fresh registration
-// needs the user's approval in Login Items, so that pane is opened whenever
-// the daemon is not yet enabled. Returns an error message, or NULL; the
-// caller frees it.
-static char *registerHelper(void) {
+// needs the user's approval in Login Items, so with openSettings that pane is
+// opened whenever the daemon is not yet enabled. Returns an error message,
+// or NULL; the caller frees it.
+static char *registerHelper(int openSettings) {
     if (@available(macOS 13.0, *)) {
         SMAppService *svc = [SMAppService daemonServiceWithPlistName:helperPlist];
         NSError *err = nil;
         BOOL ok = [svc registerAndReturnError:&err];
         if (svc.status == SMAppServiceStatusRequiresApproval) {
-            [SMAppService openSystemSettingsLoginItems];
+            if (openSettings) [SMAppService openSystemSettingsLoginItems];
             return NULL;
         }
         if (!ok && err) return strdup(err.localizedDescription.UTF8String);
@@ -92,8 +92,20 @@ func (a *App) InstallHelper() (string, error) {
 	if helperStatus() == helperUnavailable {
 		return helperUnavailable, errors.New("the admin helper can only be installed from the built app on macOS 13 or later")
 	}
-	err := cErr(C.registerHelper())
+	err := cErr(C.registerHelper(1))
+	if err == nil {
+		a.st.setHelperPlist(bundleHelperPlistDigest())
+	}
 	return helperStatus(), err
+}
+
+// reregisterHelper removes the helper's registration and makes it again from
+// this bundle, without opening System Settings: launchd then runs this copy's
+// daemon with this copy's plist. If macOS wants the user's approval again the
+// status says so and the setup guide asks for it.
+func reregisterHelper() error {
+	_ = removeHelper()
+	return cErr(C.registerHelper(0))
 }
 
 // RemoveHelper unregisters the admin helper; admin checks go back to asking

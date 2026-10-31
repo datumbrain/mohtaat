@@ -49,6 +49,9 @@ type App struct {
 	live []helper.Live
 	// A check a clicked notification asked for before the page could take it.
 	pendingOpen string
+	// helperStale is true when the running daemon is still not the one in
+	// this bundle after a restart and registering again (helper_sync.go).
+	helperStale bool
 }
 
 func NewApp(hidden bool) *App {
@@ -207,6 +210,11 @@ func (a *App) Permissions() Permissions {
 		probe := probeHelper(context.Background(), helper.SocketPath)
 		p.HelperRunning, p.HelperFullDiskAccess = probe.Running, probe.FullDiskAccess
 		p.HelperProblem, p.HelperError = probe.Problem, probe.Error
+		a.mu.Lock()
+		if probe.Running && a.helperStale {
+			p.HelperProblem = problemOutdated
+		}
+		a.mu.Unlock()
 	}
 	return p
 }

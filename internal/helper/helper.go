@@ -14,10 +14,14 @@ package helper
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -52,6 +56,10 @@ const (
 	// it again: macOS applies a new Full Disk Access grant when a program
 	// starts.
 	OpRestart = "restart"
+	// OpInfo says which build of the daemon is running and from where, so
+	// the app can tell it is talking to the daemon from its own bundle. It is
+	// the one operation any caller may use.
+	OpInfo = "info"
 )
 
 // Request is the only thing a caller sends.
@@ -66,8 +74,36 @@ type Response struct {
 	Checks map[string]store.CheckState `json:"checks,omitempty"`
 	Access *Access                     `json:"access,omitempty"`
 	Live   []Live                      `json:"live,omitempty"`
+	Info   *Info                       `json:"info,omitempty"`
 	Error  string                      `json:"error,omitempty"`
 }
+
+// Info is the running daemon's build. Digest is of the binary as it was
+// when the daemon started, so it still names the old build after an update
+// has replaced the file on disk.
+type Info struct {
+	Version string `json:"version"`
+	Path    string `json:"path"`
+	Digest  string `json:"digest"`
+}
+
+// Digest is the SHA-256 of the file at path, in hex.
+func Digest(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ErrUnknownRequest is the answer to an operation the daemon does not know,
+// which is how a daemon older than the app shows itself.
+const ErrUnknownRequest = "unknown request"
 
 // Access is what the daemon can read. Full Disk Access is granted per
 // program, so the daemon needs its own grant to read the system privacy
@@ -232,6 +268,18 @@ func AccessOf(ctx context.Context, socket string) (Access, error) {
 	return *res.Access, nil
 }
 
+// InfoOf asks the daemon which build it is.
+func InfoOf(ctx context.Context, socket string) (Info, error) {
+	res, err := call(ctx, socket, Request{Op: OpInfo})
+	if err != nil {
+		return Info{}, err
+	}
+	if res.Info == nil {
+		return Info{}, errors.New("admin helper sent no build info")
+	}
+	return *res.Info, nil
+}
+
 // Restart asks the daemon to exit so launchd starts it again.
 func Restart(ctx context.Context, socket string) error {
 	_, err := call(ctx, socket, Request{Op: OpRestart})
@@ -311,12 +359,13 @@ type Monitor interface {
 
 // Server answers requests on a listener. Authorize decides who may call and
 // says who they are; Run collects the batch for a home folder; Access says
-// what the daemon can read; Restart, called once the answer is sent, makes
-// the daemon exit.
+// what the daemon can read; Info which build it is; Restart, called once the
+// answer is sent, makes the daemon exit.
 type Server struct {
 	Authorize func(conn *net.UnixConn) (Peer, error)
 	Run       func(ctx context.Context, home string, keys ...string) (map[string]string, error)
 	Access    func() Access
+	Info      Info
 	Restart   func()
 	Monitor   Monitor
 	Log       func(format string, args ...any)
@@ -352,20 +401,28 @@ func (s *Server) handle(conn *net.UnixConn) {
 	enc := json.NewEncoder(conn)
 	reply := func(r Response) { _ = enc.Encode(r) }
 
-	peer, err := s.Authorize(conn)
-	if err != nil {
-		s.logf("refused a caller: %v", err)
-		reply(Response{Error: "not allowed: " + err.Error()})
-		return
-	}
 	// A request is a few bytes; anything longer is not one.
 	var req Request
 	if err := json.NewDecoder(bufio.NewReader(&limited{conn, 4096})).Decode(&req); err != nil {
 		reply(Response{Error: "bad request"})
 		return
 	}
+	// Which build is running is no secret, and anyone may ask:
+	// `mohtaatd --status` does, from a terminal.
+	if req.Op == OpInfo {
+		info := s.Info
+		reply(Response{Info: &info})
+		return
+	}
 
-	// Neither needs the monitor.
+	peer, err := s.Authorize(conn)
+	if err != nil {
+		s.logf("refused a caller: %v", err)
+		reply(Response{Error: "not allowed: " + err.Error()})
+		return
+	}
+
+	// None of these needs the monitor.
 	switch req.Op {
 	case OpAccess:
 		var a Access
@@ -385,7 +442,7 @@ func (s *Server) handle(conn *net.UnixConn) {
 		return
 	}
 	if req.Op != OpCollect && s.Monitor == nil {
-		reply(Response{Error: "unknown request"})
+		reply(Response{Error: ErrUnknownRequest})
 		return
 	}
 	switch req.Op {
@@ -415,7 +472,7 @@ func (s *Server) handle(conn *net.UnixConn) {
 	case OpSubscribe:
 		s.stream(conn, enc, peer)
 	default:
-		reply(Response{Error: "unknown request"})
+		reply(Response{Error: ErrUnknownRequest})
 	}
 }
 
