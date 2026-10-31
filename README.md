@@ -6,9 +6,10 @@ A read-only security audit for macOS. Built with [Wails](https://wails.io) (Go +
 
 It looks for the usual signs of compromise: odd network connections, unsigned or oddly-placed programs, persistence (launch agents, login items, cron, profiles), traffic redirection (proxy, DNS, hosts), SSH keys, shell-startup tricks, powerful privacy grants and disabled core protections. Results are graded, grouped by check, and can be marked reviewed or exported as a Markdown report.
 
-- Changes nothing, sends nothing over the network, no telemetry.
+- Changes nothing, sends none of your data anywhere, no telemetry. The only network request is the update check, and only once you allow it.
 - Admin checks are opt-in and use a single standard macOS password prompt.
 - Highlights what is **new** since your previous scan.
+- Can keep running in the menu bar and start at login, notifying you about new findings and programs starting. Closing the window (⌘W) only hides it; ⌘Q quits.
 
 <p align="center"><img src="docs/images/overview.webp" width="800" alt="Mohtaat overview screen"></p>
 
