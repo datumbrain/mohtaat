@@ -6,15 +6,14 @@ on:
     paths:
       - 'site/**'
       - 'scripts/build-site.sh'
-      - 'docs/images/overview.webp'
+      - 'docs/images/overview.svg'
       - 'build/brand/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
-  # deploy-pages looks its artifact up through the Actions API, which in a
-  # private repository needs this; without it the lookup finds nothing.
+  # deploy-pages looks its artifact up through the Actions API.
   actions: read
   pages: write
   id-token: write
@@ -24,11 +23,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - run: scripts/build-site.sh
@@ -36,5 +32,15 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out/site
+
+  # A job of its own: straight after the upload, the artifact lookup sometimes
+  # found nothing yet. Starting a new runner gives GitHub time to list it.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4

@@ -11,7 +11,7 @@ It looks for the usual signs of compromise: odd network connections, unsigned or
 - Highlights what is **new** since your previous scan.
 - Can keep running in the menu bar and start at login, notifying you about new findings and programs starting. Closing the window (⌘W) only hides it; ⌘Q quits.
 
-<p align="center"><img src="docs/images/overview.webp" width="800" alt="Mohtaat overview screen"></p>
+<p align="center"><img src="docs/images/overview.svg" width="800" alt="Mohtaat overview screen with example findings"></p>
 
 > *Mohtaat* (محتاط) means "cautious" in Urdu.
 
@@ -28,6 +28,7 @@ make build       # .app for this Mac's architecture in build/bin
 make package     # notarised zips for both architectures in out/
 make release     # tag, signed + notarised DMGs, GitHub + download.datumbrain.com
 scripts/make-icon.py   # redraw the app icon, .icns and web icons
+scripts/make-overview-svg.py   # redraw the overview picture above
 ```
 
 Requires Go, Node and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`).
