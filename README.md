@@ -27,7 +27,7 @@ make audit-cli   # run the engine in the terminal, no GUI
 make build       # .app for this Mac's architecture in build/bin
 make package     # notarised zips for both architectures in out/
 make release     # tag, signed + notarised DMGs, GitHub + download.datumbrain.com
-scripts/make-icon.py   # rebuild build/appicon.png from the logo
+scripts/make-icon.py   # redraw the app icon, .icns and web icons
 ```
 
 Requires Go, Node and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`).

@@ -80,35 +80,22 @@ static void addCloseItem(void) {
 }
 
 // statusIcon is the Mohtaat mark (frontend/src/lib/Monogram.svelte) for the
-// menu bar: the ink disc with the padlock cut out of it, drawn as a template
-// image so macOS tints it for light and dark menu bars. The faint outer ring
-// is left out; at menu bar size it would only blur the edge. Coordinates are
-// the artwork's 1176-unit viewBox, scaled so the disc spans 16 of 18 points.
+// menu bar, drawn as a template image so macOS tints it for light and dark
+// menu bars. A template has no amber, so the odd dot is a ring instead. The
+// grid is centred on the icon and the ring overhangs it.
 static NSImage *statusIcon(void) {
     NSImage *img = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:YES drawingHandler:^BOOL(NSRect rect) {
-        const CGFloat s = 16.0 / (2 * 402.965);
-        CGFloat (^X)(CGFloat) = ^CGFloat(CGFloat v) { return 9 + (v - 588) * s; };
-
-        [[NSColor blackColor] setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1, 1, 16, 16)] fill];
-
-        // The padlock is a hole in the disc.
-        [[NSGraphicsContext currentContext] setCompositingOperation:NSCompositingOperationClear];
-        NSRect body = NSMakeRect(X(442.027), X(495.962), (733.971 - 442.027) * s, (755.468 - 495.962) * s);
-        [[NSBezierPath bezierPathWithRoundedRect:body xRadius:48.657 * s yRadius:48.657 * s] fill];
-
-        // The shackle, as a stroke along the middle of the artwork's band.
-        CGFloat w = 32.438 * s;
-        CGFloat left = X(485.233) + w / 2, right = X(686.95) - w / 2;
-        CGFloat top = X(398.648) + w / 2, bottom = NSMidY(body);
-        CGFloat r = 48.657 * s - w / 2;
-        NSBezierPath *shackle = [NSBezierPath bezierPath];
-        [shackle moveToPoint:NSMakePoint(left, bottom)];
-        [shackle appendBezierPathWithArcFromPoint:NSMakePoint(left, top) toPoint:NSMakePoint(left + r, top) radius:r];
-        [shackle appendBezierPathWithArcFromPoint:NSMakePoint(right, top) toPoint:NSMakePoint(right, top + r) radius:r];
-        [shackle lineToPoint:NSMakePoint(right, bottom)];
-        shackle.lineWidth = w;
-        [shackle stroke];
+        [[NSColor blackColor] set];
+        const CGFloat at[] = {3.5, 9, 14.5}, r = 2;
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 3; col++) {
+                if (row == 0 && col == 2) continue;
+                [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(at[col] - r, at[row] - r, 2 * r, 2 * r)] fill];
+            }
+        }
+        NSBezierPath *odd = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(12.75, 0.75, 4.5, 4.5)];
+        odd.lineWidth = 1.25;
+        [odd stroke];
         return YES;
     }];
     img.template = YES;
