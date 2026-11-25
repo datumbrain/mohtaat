@@ -1,0 +1,101 @@
+/* The app's palette (frontend/src/style.css): ink on warm paper, and severity
+   is the only thing with a hue. */
+@font-face { font-family: "Work Sans"; src: url("assets/fonts/WorkSans-Regular-latin.woff2") format("woff2"); font-weight: 400; font-display: swap }
+@font-face { font-family: "Work Sans"; src: url("assets/fonts/WorkSans-Medium-latin.woff2") format("woff2"); font-weight: 500; font-display: swap }
+@font-face { font-family: "Work Sans"; src: url("assets/fonts/WorkSans-SemiBold-latin.woff2") format("woff2"); font-weight: 600; font-display: swap }
+
+:root {
+  color-scheme: light dark;
+  --paper: #f2ebe4; --card: #fbf8f5; --rule-strong: #c9b8a9;
+  --ink: #201d1b; --ink-soft: #5a5049;
+  --medium: #8f5413; --medium-dot: #b5651d; --high: #a3342a; --low: #61554c;
+  --display: "Space Grotesk", system-ui, sans-serif;
+  --body: "Work Sans", system-ui, sans-serif;
+  --gutter: clamp(20px, 5vw, 72px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #282523; --card: #322f2c; --rule-strong: #57514c;
+    --ink: #f2ebe4; --ink-soft: #b4a99f;
+    --medium: #e8a25a; --medium-dot: #e8a25a; --high: #f08070; --low: #aa9f95;
+  }
+}
+
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.55 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip }
+h1, h2 { font-family: var(--display); font-weight: 600; letter-spacing: -0.03em; line-height: 1.04; margin: 0; text-wrap: balance }
+h1 { font-size: clamp(44px, 6.2vw, 84px) }
+h2 { font-size: clamp(30px, 3.4vw, 44px); line-height: 1.1 }
+p { margin: 0; max-width: 60ch }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--rule-strong) }
+a:hover { text-decoration-color: currentColor }
+:focus-visible { outline: 2px solid var(--medium); outline-offset: 3px; border-radius: 4px }
+[hidden] { display: none !important }
+b, dt { font-weight: 600 }
+.wrap { padding-inline: var(--gutter); max-width: 1440px; margin-inline: auto }
+.fine { font-size: 15px; color: var(--ink-soft) }
+
+.top { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-block: 24px }
+.brand { display: flex; align-items: center; gap: 12px; font: 600 22px/1 var(--display); letter-spacing: -0.02em; text-decoration: none }
+.brand svg { width: 30px; height: 30px }
+.amber { fill: var(--medium-dot) }
+nav { display: flex; gap: 24px; font-size: 16px; white-space: nowrap }
+
+.hero { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(32px, 5vw, 80px); padding-left: max(var(--gutter), calc((100vw - 1440px) / 2 + var(--gutter))); padding-block: clamp(16px, 2.5vw, 40px) clamp(56px, 7vw, 104px) }
+.pitch { display: grid; gap: 28px; align-content: center }
+.lead { font-size: clamp(19px, 1.6vw, 23px); line-height: 1.45; max-width: 34ch }
+.get { display: flex; flex-wrap: wrap; gap: 12px }
+.btn { display: inline-block; padding: 12px 18px; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--card); color: var(--ink); font: 500 16px/1.3 var(--body); text-decoration: none; cursor: pointer }
+.btn:hover { border-color: var(--ink) }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--paper) }
+.btn.primary:hover { opacity: .88 }
+
+.demo { display: grid; gap: 24px; min-width: 0 }
+.field { display: block; width: 100%; height: auto }
+.ink { fill: var(--ink) }
+.hole { fill: var(--paper) }
+.odd { fill: var(--ink); transition: cx .5s, cy .5s, r .5s, fill .4s; transition-timing-function: cubic-bezier(.3, 1.4, .5, 1) }
+.odd.still { transition: none }
+.odd.high { fill: var(--high) } .odd.medium { fill: var(--medium-dot) } .odd.low { fill: var(--low) }
+.finding { display: grid; gap: 14px; padding-right: var(--gutter); min-height: 150px; align-content: start }
+.title { font-weight: 600; margin-bottom: 4px }
+.sev { font-weight: 500; margin-left: 8px; white-space: nowrap }
+.sev.high { color: var(--high) } .sev.medium { color: var(--medium) } .sev.low { color: var(--low) }
+.act { display: flex; align-items: center; gap: 16px }
+
+.shot, .split { padding-block: clamp(56px, 7vw, 104px) }
+.shot { display: grid; gap: 20px }
+.shot img { width: 100%; height: auto; margin-block: 12px }
+.levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 0 }
+.levels dt { display: flex; align-items: center; gap: 10px }
+dd { margin: 4px 0 0; color: var(--ink-soft) }
+.src { font: 400 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere }
+.dot { width: 13px; height: 13px; border-radius: 50% }
+.dot.high { background: var(--high) } .dot.medium { background: var(--medium-dot) } .dot.low { background: var(--low) }
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: clamp(32px, 6vw, 96px) }
+.split > div:first-child { display: grid; gap: 16px; align-content: start }
+.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 48px; margin: 0 }
+.prose { display: grid; gap: 22px }
+.prose p { color: var(--ink-soft) }
+.prose b { color: var(--ink) }
+.end { align-items: center }
+.urdu { font: 400 clamp(64px, 8vw, 112px)/2 "Noto Nastaliq Urdu", "Geeza Pro", serif; max-width: none; text-align: left; margin-bottom: 16px }
+.foot { display: flex; flex-wrap: wrap; gap: 12px 32px; padding-block: 32px 48px; font-size: 16px; color: var(--ink-soft) }
+
+@media (max-width: 860px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 48px }
+  .pitch { padding-right: var(--gutter) }
+  .split { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 620px) {
+  .checks, .levels { grid-template-columns: minmax(0, 1fr); gap: 22px }
+  .hero .btn { width: 100%; text-align: center }
+  .act .btn { width: auto }
+  nav { gap: 16px; font-size: 15px }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  .odd { transition: none }
+}
