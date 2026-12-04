@@ -15,6 +15,10 @@ It looks for the usual signs of compromise: odd network connections, unsigned or
 
 > *Mohtaat* (محتاط) means "cautious" in Urdu.
 
+## Install
+
+Download the DMG for your Mac (Apple Silicon or Intel) from [Releases](https://github.com/datumbrain/mohtaat/releases), open it and drag Mohtaat to Applications. It is signed and notarised, and needs macOS 12 or later (the optional admin helper and menu bar mode need 13). A first-run guide walks through the permissions; [docs/distribution.md](docs/distribution.md) explains each.
+
 See [docs/checks.md](docs/checks.md) for exactly what each check runs and flags.
 
 ## Development
@@ -25,14 +29,11 @@ make test        # Go tests (builds the frontend first)
 make check       # gofmt, vet and tests, as CI runs them
 make audit-cli   # run the engine in the terminal, no GUI
 make build       # .app for this Mac's architecture in build/bin
-make package     # notarised zips for both architectures in out/
-scripts/make-icon.py   # redraw the app icon, .icns and web icons
-scripts/make-overview-svg.py   # redraw the overview picture above
 ```
 
 Requires Go, Node and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`).
 
-The audit engine lives in [internal/audit](internal/audit); each check is a `Check` returning findings and raw output, so adding one is a single function.
+The audit engine lives in [internal/audit](internal/audit); each check is a `Check` returning findings and raw output, so adding one is a single function. See [CONTRIBUTING.md](CONTRIBUTING.md); report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Limits
 
