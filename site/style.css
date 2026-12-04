@@ -41,6 +41,8 @@ b, dt { font-weight: 600 }
 .brand svg { width: 30px; height: 30px }
 .amber { fill: var(--medium-dot) }
 nav { display: flex; gap: 24px; font-size: 16px; white-space: nowrap }
+nav .github { display: flex; align-items: center; text-decoration: none }
+nav .github:hover { opacity: .72 }
 
 .hero { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(32px, 5vw, 80px); padding-left: max(var(--gutter), calc((100vw - 1440px) / 2 + var(--gutter))); padding-block: clamp(16px, 2.5vw, 40px) clamp(56px, 7vw, 104px) }
 .pitch { display: grid; gap: 28px; align-content: center }
