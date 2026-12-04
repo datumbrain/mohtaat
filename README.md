@@ -15,6 +15,14 @@ It looks for the usual signs of compromise: odd network connections, unsigned or
 
 > *Mohtaat* (محتاط) means "cautious" in Urdu.
 
+## What Mohtaat is not
+
+- **Not antivirus.** It doesn't scan file contents, match signatures or look files up online.
+- **Not a cleaner.** It never removes, quarantines or changes anything; you decide what to do about a finding.
+- **Not real-time protection.** The background monitor polls every few seconds, so something that starts and exits between two looks is missed.
+- **Not a firewall.** It shows connections and open ports; it blocks none.
+- **Not a verdict.** A flag is a question about something unusual, and many legitimate tools trigger one.
+
 ## Install
 
 Download the DMG for your Mac (Apple Silicon or Intel) from [Releases](https://github.com/datumbrain/mohtaat/releases), open it and drag Mohtaat to Applications. It is signed and notarised, and needs macOS 12 or later (the optional admin helper and menu bar mode need 13). A first-run guide walks through the permissions; [docs/distribution.md](docs/distribution.md) explains each.
@@ -37,7 +45,7 @@ The audit engine lives in [internal/audit](internal/audit); each check is a `Che
 
 ## Limits
 
-A clean result is not proof of a clean Mac. Mohtaat is triage, not antivirus: it doesn't scan file contents or match signatures.
+A clean result is not proof of a clean Mac. Mohtaat is a quick triage of the places malware usually hides.
 
 ## License
 
