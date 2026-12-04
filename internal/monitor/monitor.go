@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -176,7 +178,7 @@ func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason 
 		// A first look is the baseline, not news.
 		if had {
 			for _, f := range store.NewlyFlagged(old.Section, next.Section, audit.Medium) {
-				items = append(items, helper.AlertItem{ID: f.ID, Check: s.ID, Where: s.Title, Title: f.Title, Severity: f.Severity})
+				items = append(items, alertItem(s, f))
 			}
 		}
 	})
@@ -185,6 +187,26 @@ func (m *Monitor) run(ctx context.Context, u User, checks []audit.Check, reason 
 	if len(items) > 0 {
 		m.alert(u.UID, helper.Alert{Source: helper.AlertChecks, Items: items})
 	}
+}
+
+// processTitle is "name (pid 123, user)", the form process findings take.
+var processTitle = regexp.MustCompile(`^(.+?) \(pid \d+(?:, [^)]*)?\)$`)
+
+// alertItem is what a notification says about a finding: its name without the
+// process number and account, and the first warning in its detail as the why.
+func alertItem(s audit.Section, f audit.Finding) helper.AlertItem {
+	title := f.Title
+	if m := processTitle.FindStringSubmatch(title); m != nil {
+		title = m[1]
+	}
+	why := ""
+	for _, l := range strings.Split(f.Detail, "\n") {
+		if w, ok := strings.CutPrefix(l, "! "); ok {
+			why = w
+			break
+		}
+	}
+	return helper.AlertItem{ID: f.ID, Check: s.ID, Where: s.Title, Title: title, Why: why, Path: f.Path, Severity: f.Severity}
 }
 
 // alert asks the app to notify the user. Nothing is shown while the app is

@@ -178,6 +178,10 @@ func AssessProcess(si SignInfo, path, args string) (string, []string) {
 	return sev, why
 }
 
+// ArgsFlagged reports whether a command line alone is unusual, so two runs
+// of the same interpreter with different scripts count as different things.
+func ArgsFlagged(args string) bool { return scriptRun.MatchString(args) || liveArgs.MatchString(args) }
+
 // Signer names who signed a binary, in a word or two.
 func Signer(si SignInfo) string {
 	switch {

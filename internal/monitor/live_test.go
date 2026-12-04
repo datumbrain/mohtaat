@@ -77,7 +77,7 @@ func TestWatchProcs(t *testing.T) {
 	if len(alerts) != 1 || alerts[0].Source != helper.AlertLive || len(alerts[0].Items) != 1 {
 		t.Fatalf("alerts = %+v", alerts)
 	}
-	if it := alerts[0].Items[0]; it.ID != "live|/tmp/evil" || it.Check != "live" || it.Severity != audit.High || !strings.HasPrefix(it.Title, "evil: ") {
+	if it := alerts[0].Items[0]; !strings.HasPrefix(it.ID, "live|/tmp/evil|") || it.Check != "live" || it.Severity != audit.High || it.Title != "evil" || it.Why == "" {
 		t.Fatalf("item = %+v", it)
 	}
 }

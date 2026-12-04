@@ -12,10 +12,10 @@ func checksAlert(items ...helper.AlertItem) helper.Alert {
 }
 
 var (
-	highNet  = helper.AlertItem{ID: "net|nc", Check: "network", Where: "Network connections", Title: "nc listening on 4444", Severity: "high"}
+	highNet  = helper.AlertItem{ID: "net|nc", Check: "network", Where: "Network connections", Title: "nc", Why: "Runs from a temp, shared or hidden folder", Path: "/tmp/nc", Severity: "high"}
 	medCron  = helper.AlertItem{ID: "cron|x", Check: "cron", Where: "Cron jobs", Title: "curl in a cron job", Severity: "medium"}
-	medLive  = helper.Alert{Source: helper.AlertLive, Items: []helper.AlertItem{{ID: "live|/tmp/x", Check: "live", Where: "Live activity", Title: "x: Runs a script from a temp or shared folder", Severity: "medium"}}}
-	highLive = helper.Alert{Source: helper.AlertLive, Items: []helper.AlertItem{{ID: "live|/tmp/y", Check: "live", Where: "Live activity", Title: "y: Not signed", Severity: "high"}}}
+	medLive  = helper.Alert{Source: helper.AlertLive, Items: []helper.AlertItem{{ID: "live|/tmp/x", Check: "live", Where: "Live activity", Title: "x", Why: "Runs a script from a temp or shared folder", Path: "/usr/bin/python3", Severity: "medium"}}}
+	highLive = helper.Alert{Source: helper.AlertLive, Items: []helper.AlertItem{{ID: "live|/tmp/y", Check: "live", Where: "Live activity", Title: "y", Why: "Not signed", Path: "/tmp/y", Severity: "high"}}}
 )
 
 func TestComposeDefaults(t *testing.T) {
@@ -28,13 +28,13 @@ func TestComposeDefaults(t *testing.T) {
 		t.Fatal("medium notified at the high level")
 	}
 	n, ok := compose(checksAlert(medCron, highNet), s, nil)
-	if !ok || n.Title != "Network connections" || n.Body != "nc listening on 4444" || n.Check != "network" {
+	if !ok || n.Title != "High risk: nc" || n.Body != "Runs from a temp, shared or hidden folder. Found in Network connections.\n/tmp/nc" || n.Check != "network" {
 		t.Fatalf("note = %+v, %v", n, ok)
 	}
 	if _, ok := compose(medLive, s, nil); ok {
 		t.Fatal("medium live start notified at the high level")
 	}
-	if n, ok := compose(highLive, s, nil); !ok || n.Title != "Suspicious program started" || n.Check != "live" {
+	if n, ok := compose(highLive, s, nil); !ok || n.Title != "Suspicious program started" || n.Check != "live" || n.Body != "y: not signed\n/tmp/y" {
 		t.Fatalf("live note = %+v, %v", n, ok)
 	}
 }
@@ -44,14 +44,14 @@ func TestComposeMedium(t *testing.T) {
 	s.Level = notifyMedium
 	n, ok := compose(checksAlert(medCron, highNet), s, nil)
 	// The worst names it, and a click goes there.
-	if !ok || n.Title != "2 new findings" || n.Body != "Starting with nc listening on 4444 (Network connections)" || n.Check != "network" {
+	if !ok || n.Title != "2 new findings" || n.Body != "Most urgent: nc, runs from a temp, shared or hidden folder (Network connections)" || n.Check != "network" {
 		t.Fatalf("note = %+v", n)
 	}
 	if n, ok := compose(medLive, s, nil); !ok || n.Title != "Unusual program started" {
 		t.Fatalf("live note = %+v, %v", n, ok)
 	}
 	two := highNet
-	two.ID, two.Title = "net|nc2", "nc listening on 5555"
+	two.ID, two.Title = "net|nc2", "nc2"
 	if n, _ := compose(checksAlert(highNet, two), s, nil); n.Title != "2 new high-risk findings" {
 		t.Fatalf("all-high title = %q", n.Title)
 	}
@@ -86,7 +86,7 @@ func TestComposeReviewed(t *testing.T) {
 	}
 	// Reviewed ones drop out of a mixed alert, and the rest still count.
 	s.Level = notifyMedium
-	if n, ok := compose(checksAlert(highNet, medCron), s, reviewed); !ok || n.Body != "curl in a cron job" || n.Title != "Cron jobs" {
+	if n, ok := compose(checksAlert(highNet, medCron), s, reviewed); !ok || n.Body != "Flagged in Cron jobs." || n.Title != "Worth a look: curl in a cron job" {
 		t.Fatalf("note = %+v, %v", n, ok)
 	}
 	s.SkipReviewed = false

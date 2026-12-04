@@ -215,12 +215,17 @@ func (m *Monitor) watchProcs(ctx context.Context) {
 			Path: p.path, Args: args[p.pid], Signer: mk.signer, Severity: mk.severity, Reasons: mk.reasons,
 		})
 		// Medium and high starts, once per program; the app decides which
-		// to show.
-		if audit.AtLeast(mk.severity, audit.Medium) && !l.alerted[p.path] {
-			l.alerted[p.path] = true
+		// to show. An interpreter is told apart by its script, or the first
+		// odd script would silence every later one.
+		key := p.path
+		if a := args[p.pid]; audit.ArgsFlagged(a) {
+			key += "|" + a
+		}
+		if audit.AtLeast(mk.severity, audit.Medium) && !l.alerted[key] {
+			l.alerted[key] = true
 			m.alert(0, helper.Alert{Source: helper.AlertLive, Items: []helper.AlertItem{{
-				ID: "live|" + p.path, Check: "live", Where: "Live activity",
-				Title: baseName(p.path) + ": " + mk.reasons[0], Severity: mk.severity,
+				ID: "live|" + key, Check: "live", Where: "Live activity",
+				Title: baseName(p.path), Why: mk.reasons[0], Path: p.path, Severity: mk.severity,
 			}}})
 		}
 	}

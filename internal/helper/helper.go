@@ -163,8 +163,14 @@ type AlertItem struct {
 	// Check is the check's ID, or "live", so a click opens the right page.
 	Check string `json:"check"`
 	// Where is the check's title, or "Live activity".
-	Where    string `json:"where"`
-	Title    string `json:"title"`
+	Where string `json:"where"`
+	// Title names the program or setting, without process numbers or the
+	// account it runs as.
+	Title string `json:"title"`
+	// Why is the reason it was flagged, in a sentence; Path is what it is
+	// or runs, when there is one.
+	Why      string `json:"why,omitempty"`
+	Path     string `json:"path,omitempty"`
 	Severity string `json:"severity"`
 }
 

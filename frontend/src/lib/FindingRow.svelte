@@ -19,11 +19,15 @@
   function parse(detail: string): Line[] {
     const out: Line[] = [];
     let heading = "";
+    // A heading that came from a "Label: value" line already printed as a
+    // value; on its own, with no items after it, it must not print again.
+    let fromValue = false;
     let items: string[] = [];
     const flush = () => {
       if (items.length) out.push({ kind: "list", k: heading, items });
-      else if (heading) out.push({ kind: "plain", text: heading });
+      else if (heading && !fromValue) out.push({ kind: "plain", text: heading });
       heading = "";
+      fromValue = false;
       items = [];
     };
     for (const raw of (detail || "").split("\n")) {
@@ -37,7 +41,7 @@
       if (l.startsWith("! ")) out.push({ kind: "warn", text: l.slice(2) });
       else if (l.startsWith("~ ")) out.push({ kind: "hint", text: l.slice(2) });
       else if (/^[^:]{1,22}:$/.test(l)) heading = l.slice(0, -1);
-      else if (kv) { out.push({ kind: "kv", k: kv[1], v: kv[2] }); heading = kv[1]; }
+      else if (kv) { out.push({ kind: "kv", k: kv[1], v: kv[2] }); heading = kv[1]; fromValue = true; }
       else out.push({ kind: "plain", text: l });
     }
     flush();

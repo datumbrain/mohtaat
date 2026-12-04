@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"mohtaat/internal/audit"
 	"mohtaat/internal/helper"
@@ -78,10 +79,14 @@ func compose(a helper.Alert, s NotifySettings, reviewed map[string]bool) (note, 
 		if high {
 			title = "Suspicious program started"
 		}
-		return note{Title: title, Body: first.Title, Check: first.Check}, true
+		return note{Title: title, Body: withPath(first.Title+reasonAfter(first.Why, ": "), first.Path), Check: first.Check}, true
 	}
 	if len(items) == 1 {
-		return note{Title: first.Where, Body: first.Title, Check: first.Check}, true
+		lead := "Worth a look: "
+		if high {
+			lead = "High risk: "
+		}
+		return note{Title: lead + first.Title, Body: withPath(why(first), first.Path), Check: first.Check}, true
 	}
 	allHigh := true
 	for _, it := range items {
@@ -91,7 +96,30 @@ func compose(a helper.Alert, s NotifySettings, reviewed map[string]bool) (note, 
 	if allHigh {
 		title = fmt.Sprintf("%d new high-risk findings", len(items))
 	}
-	return note{Title: title, Body: "Starting with " + first.Title + " (" + first.Where + ")", Check: first.Check}, true
+	return note{Title: title, Body: "Most urgent: " + first.Title + reasonAfter(first.Why, ", ") + " (" + first.Where + ")", Check: first.Check}, true
+}
+
+// reasonAfter is why with a separator in front, or nothing when there is none.
+func reasonAfter(why, sep string) string {
+	if why == "" {
+		return ""
+	}
+	return sep + strings.ToLower(why[:1]) + why[1:]
+}
+
+// why says in a sentence why an item was flagged and where it was found.
+func why(it helper.AlertItem) string {
+	if it.Why == "" {
+		return "Flagged in " + it.Where + "."
+	}
+	return strings.TrimRight(it.Why, ".") + ". Found in " + it.Where + "."
+}
+
+func withPath(body, path string) string {
+	if path == "" {
+		return body
+	}
+	return body + "\n" + path
 }
 
 // notifyAlert shows an alert from the helper, if the settings want it.
