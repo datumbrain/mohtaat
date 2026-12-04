@@ -37,3 +37,8 @@ The audit engine lives in [internal/audit](internal/audit); each check is a `Che
 ## Limits
 
 A clean result is not proof of a clean Mac. Mohtaat is triage, not antivirus: it doesn't scan file contents or match signatures.
+
+## License
+
+Code: [MIT](LICENSE). The Datum Brain and Mohtaat names, logos and icon are not
+covered by it; see [TRADEMARKS.md](TRADEMARKS.md) before publishing a fork.

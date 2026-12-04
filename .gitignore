@@ -32,3 +32,6 @@ mohtaat-report*
 /out/
 *.dmg
 .claude/
+
+# Local chat exports and scratch output
+Claude outputs/
