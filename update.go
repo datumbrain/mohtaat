@@ -24,8 +24,7 @@ import (
 	"mohtaat/internal/helper"
 )
 
-// Updates come from the manifest scripts/publish-downloads.sh writes with
-// every release: the newest version and, per architecture, the DMG's URL,
+// Updates come from the manifest published with every release: the newest version and, per architecture, the DMG's URL,
 // SHA-256 and size. Mohtaat checks it only when the user says so, once at a
 // time or on every start (state.UpdateCheck), and never installs anything by
 // itself: a newer DMG is downloaded, verified against the manifest and

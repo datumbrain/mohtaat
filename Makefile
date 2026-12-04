@@ -26,7 +26,7 @@ WAILS   ?= wails
 # separately so each download is half the size and matches the Mac it is for.
 # Defaults to the host's own architecture; override with PLATFORM=darwin/amd64
 # (Intel) or PLATFORM=darwin/arm64 (Apple Silicon). `make package` and
-# `make release` build both.
+# builds both.
 HOST_ARCH := $(shell uname -m 2>/dev/null)
 PLATFORM ?= darwin/$(if $(filter arm64,$(HOST_ARCH)),arm64,amd64)
 ARCH := $(word 2,$(subst /, ,$(PLATFORM)))
@@ -58,7 +58,7 @@ NOTARY_PROFILE ?=
 HOST := $(shell uname -s 2>/dev/null || echo Windows)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev build app package release frontend audit-cli test test-race cover fmt vet check clean flush test-frontend
+.PHONY: help dev build app package frontend audit-cli test test-race cover fmt vet check clean flush test-frontend
 
 ## help: list the available targets
 help:
@@ -66,7 +66,7 @@ help:
 	@echo
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/^## /  make /' | sed 's/: /\t/' | expand -t 22
 	@echo
-	@echo "  The app is written to build/bin; releases to ./$(DIST)"
+	@echo "  The app is written to build/bin."
 
 ## dev: run the desktop app with live reload (macOS only)
 dev:
@@ -128,7 +128,7 @@ app:
 		|| echo "  WARNING: codesign failed; the app will be refused as damaged"
 	@codesign --verify --deep --strict $(APP_DIR) 2>&1 \
 		|| { echo "  bundle signature is inconsistent"; exit 1; }
-	@echo "  built $(APP_DIR)  (signed: $(SIGN_IDENTITY); notarised by 'make package' / 'make release')"
+	@echo "  built $(APP_DIR)  (signed: $(SIGN_IDENTITY); notarised by 'make package')"
 
 ## package: build notarised zips for both Mac architectures into ./out
 package:
@@ -143,11 +143,6 @@ package:
 	@cd $(OUT) && shasum -a 256 * > SHA256SUMS
 	@echo
 	@ls -1sh $(OUT)
-
-## release: tag, build a signed + notarised DMG per architecture (arm64, amd64), publish to GitHub and download.datumbrain.com (scripts/release.sh)
-release:
-	@$(call require_darwin,release)
-	@scripts/release.sh
 
 ## frontend: generate the Go bindings and build the embedded web assets
 frontend: $(FRONTEND_BUILT)

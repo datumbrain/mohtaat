@@ -15,7 +15,7 @@ It looks for the usual signs of compromise: odd network connections, unsigned or
 
 > *Mohtaat* (محتاط) means "cautious" in Urdu.
 
-See [docs/checks.md](docs/checks.md) for exactly what each check runs and flags. Planned work: [the current-state redesign](docs/redesign-current-state.md) and [the background monitor](docs/daemon-monitor.md).
+See [docs/checks.md](docs/checks.md) for exactly what each check runs and flags.
 
 ## Development
 
@@ -26,7 +26,6 @@ make check       # gofmt, vet and tests, as CI runs them
 make audit-cli   # run the engine in the terminal, no GUI
 make build       # .app for this Mac's architecture in build/bin
 make package     # notarised zips for both architectures in out/
-make release     # tag, signed + notarised DMGs, GitHub + download.datumbrain.com
 scripts/make-icon.py   # redraw the app icon, .icns and web icons
 scripts/make-overview-svg.py   # redraw the overview picture above
 ```

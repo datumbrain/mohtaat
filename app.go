@@ -18,7 +18,7 @@ import (
 )
 
 // version is the GitHub release tag (vMAJOR.MINOR.PATCH.YYMMDD), stamped at
-// build time by scripts/release.sh via -ldflags; "dev" for unstamped builds.
+// build time via -ldflags; "dev" for unstamped builds.
 var version = "dev"
 
 // bundleID is Mohtaat.app's bundle and code-signing identifier.

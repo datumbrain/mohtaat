@@ -1,10 +1,10 @@
 # Distribution and first run
 
-How Mohtaat reaches a Mac and what the user approves on the way. The build and signing side is in `scripts/release.sh` and the `Makefile`.
+How Mohtaat reaches a Mac and what the user approves on the way. The build and signing side is in the `Makefile`.
 
 ## Package: a DMG, not a .pkg
 
-`make release` builds one signed, notarized and stapled DMG per architecture. The user drags Mohtaat into Applications. There is no installer and no install script: everything the app needs ships inside the bundle and is registered from it with `SMAppService`.
+A release is one signed, notarized and stapled DMG per architecture. The user drags Mohtaat into Applications. There is no installer and no install script: everything the app needs ships inside the bundle and is registered from it with `SMAppService`.
 
 | Piece | In the bundle | Registered as | User approval |
 | --- | --- | --- | --- |
@@ -60,4 +60,4 @@ Permissions behave differently for development builds (no helper, ad-hoc signatu
 
 Mohtaat checks for updates only with the user's say-so. On start it asks "Check for updates?" with a checkbox, **Always check for updates when Mohtaat starts**; ticked, it is saved in `state.json` (`updateCheck: "always"`) and later starts check quietly, speaking up only when a newer version is out. The same dialog opens from **Check for updates** in the sidebar, which turns into **Update available** after the user picks "Later".
 
-A check reads `https://download.datumbrain.com/mohtaat/latest.json`, the manifest `scripts/publish-downloads.sh` writes with each release, and compares its version with the app's (`update.go`). A download is only taken over HTTPS from `download.datumbrain.com`, saved to `~/Downloads`, checked against the manifest's size and SHA-256, and opened; the user drags Mohtaat into Applications as on first install, and the helper picks up the new build itself (see above). Development builds never count as out of date.
+A check reads `https://download.datumbrain.com/mohtaat/latest.json`, the manifest published with each release, and compares its version with the app's (`update.go`). A download is only taken over HTTPS from `download.datumbrain.com`, saved to `~/Downloads`, checked against the manifest's size and SHA-256, and opened; the user drags Mohtaat into Applications as on first install, and the helper picks up the new build itself (see above). Development builds never count as out of date.
