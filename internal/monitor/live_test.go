@@ -3,9 +3,11 @@ package monitor
 import (
 	"context"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"mohtaat/internal/audit"
 	"mohtaat/internal/helper"
@@ -119,5 +121,24 @@ func TestRecentKeepsTheLatest(t *testing.T) {
 	got := m.Recent()
 	if len(got) != 3 || got[0].PID != 2 || got[2].Seq != 5 {
 		t.Fatalf("recent = %+v", got)
+	}
+}
+
+// The Live page words its intervals from constants in the frontend; they must
+// say what the watcher really does.
+func TestLiveIntervalsMatchTheFrontend(t *testing.T) {
+	b, err := os.ReadFile("../../frontend/src/lib/audit.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]time.Duration{"LIVE_EVERY_SECONDS": LiveEvery, "LIVE_CONN_SECONDS": ConnEvery} {
+		m := regexp.MustCompile(name + ` = (\d+);`).FindSubmatch(b)
+		if m == nil {
+			t.Fatalf("%s not found in audit.ts", name)
+		}
+		n, _ := strconv.Atoi(string(m[1]))
+		if time.Duration(n)*time.Second != want {
+			t.Errorf("%s = %d, but the watcher uses %v", name, n, want)
+		}
 	}
 }

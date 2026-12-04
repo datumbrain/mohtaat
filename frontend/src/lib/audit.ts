@@ -137,3 +137,10 @@ export type LiveEvent = {
 // Flagged live activity: a start or connection worth a look. Exits only
 // repeat what their start said.
 export const liveFlagged = (e: LiveEvent) => e.kind !== "exit" && (e.severity === "high" || e.severity === "medium");
+
+// How often the helper looks at processes and at connections, in seconds
+// (internal/monitor/live.go; a Go test checks they match). The Live page's
+// wording follows these.
+export const LIVE_EVERY_SECONDS = 1;
+export const LIVE_CONN_SECONDS = 10;
+export const everySeconds = (n: number) => (n === 1 ? "every second" : `every ${n} seconds`);

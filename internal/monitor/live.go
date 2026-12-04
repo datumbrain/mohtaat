@@ -23,7 +23,9 @@ import (
 // seen. Endpoint Security, a later phase, closes that gap without changing
 // the events.
 var (
-	LiveEvery = 2 * time.Second
+	// LiveEvery and ConnEvery are said out loud on the Live page
+	// (frontend/src/lib/audit.ts); a test keeps the two in step.
+	LiveEvery = time.Second
 	// lsof is the heavy part, so connections are looked at less often.
 	ConnEvery = 10 * time.Second
 	// LiveKeep is how many events the daemon remembers.

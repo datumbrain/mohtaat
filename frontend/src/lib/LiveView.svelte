@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onDestroy } from "svelte";
-  import { liveFlagged, type HelperProblem, type HelperStatus, type LiveEvent } from "./audit";
+  import { everySeconds, liveFlagged, LIVE_CONN_SECONDS, LIVE_EVERY_SECONDS, type HelperProblem, type HelperStatus, type LiveEvent } from "./audit";
   import { problemText } from "./setup";
 
   // Everything the process watcher reported, oldest first.
@@ -77,7 +77,7 @@
       <p class="when">
         {#if monitoring}
           <span class="dot" class:still={!!paused} aria-hidden="true"></span>
-          {paused ? "Paused" : "Watching"} · looks every 2 seconds{lastAgo !== null ? ` · last event ${lastAgo < 5 ? "just now" : `${lastAgo}s ago`}` : ""}
+          {paused ? "Paused" : "Watching"} · looks {everySeconds(LIVE_EVERY_SECONDS)}{lastAgo !== null ? ` · last event ${lastAgo < 5 ? "just now" : `${lastAgo}s ago`}` : ""}
         {:else}
           Not watching
         {/if}
@@ -94,7 +94,7 @@
     <div class="empty">
       <h2>Live activity comes from the admin helper</h2>
       <p>
-        The helper looks at what runs on this Mac every two seconds, even while Mohtaat is closed, and
+        The helper looks at what runs on this Mac {everySeconds(LIVE_EVERY_SECONDS)}, even while Mohtaat is closed, and
         streams it here.
       </p>
       {#if helper === "requiresApproval"}
@@ -162,7 +162,7 @@
       </p>
     {/if}
     <p class="note faint">
-      The helper compares process lists every two seconds and connections every ten, so something that runs
+      The helper compares process lists {everySeconds(LIVE_EVERY_SECONDS)} and connections {everySeconds(LIVE_CONN_SECONDS)}, so something that runs
       for less than that can slip by. It changes nothing; it only reports.
     </p>
   {/if}
